@@ -1,0 +1,6 @@
+/gestor-estudo
+/data/
+*.db*
+*.sqlite*
+.env*
+*.log

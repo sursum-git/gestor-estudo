@@ -8,23 +8,36 @@
 <symbol id="escolas" viewBox="0 0 24 24"><path d="M2 9l10-6 10 6zM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></symbol>
 <symbol id="anos" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18M8 16h3"/></symbol>
 <symbol id="matriculas" viewBox="0 0 24 24"><path d="M1 9l11-5 11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v7"/></symbol>
+<symbol id="professores" viewBox="0 0 24 24"><circle cx="7" cy="8" r="3"/><path d="M2 21v-3a5 5 0 0 1 10 0v3M12 4h10v12h-7m-3-3 5-5"/></symbol>
+<symbol id="materias" viewBox="0 0 24 24"><path d="M5 19V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12M9 8h6m-6 4h4"/></symbol>
+<symbol id="aulas" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11m6-11v11M3 14h18"/></symbol>
+<symbol id="dias" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 15l3 3 5-5"/></symbol>
+<symbol id="agenda" viewBox="0 0 24 24"><rect x="5" y="3" width="16" height="18" rx="3"/><path d="M3 8h4m-4 8h4m3-4 3 3 5-6"/></symbol>
+<symbol id="editar" viewBox="0 0 24 24"><path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></symbol>
 </svg>
 {{define "brand"}}<div class="brand"><svg><use href="#logo"/></svg>Gestor de Estudos</div>{{end}}
 {{if .Login}}
-<main class="login"><div>{{template "brand"}}<form method="post" class="box"><h1>Boas-vindas</h1><p>Entre com a senha do responsável.</p>
+<main class="login"><div>{{template "brand"}}<form method="post" class="box"><h1>Boas-vindas</h1><p>Entre com sua conta.</p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<label>Senha<input type="password" name="senha" required autocomplete="current-password"></label><button>Entrar →</button></form></div></main>
+<label>Usuário<input name="usuario" placeholder="admin" autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label><button>Entrar →</button></form></div></main>
+{{else if .Reader}}{{template "reader" .Reader}}
 {{else}}
 <aside>{{template "brand"}}
 <nav><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
 <small>Cadastros</small>
-{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}</nav>
-<form method="post" action="/sair"><span>Responsável</span><button class="exit">Sair ↗</button></form></aside>
+{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
+<form method="post" action="/sair"><span>Administrador</span><button class="exit">Sair ↗</button></form></aside>
 <main>
+{{if .Accounts}}{{template "accounts" .Accounts}}{{else}}
 <header><div><small>Área do responsável</small><h1>{{.Title}}</h1>
 {{if eq .Title "Visão geral"}}<p>Acompanhe a vida escolar da família.</p>{{else}}<p>{{.Section.Description}}</p>{{end}}</div>
-{{if .Form}}<a href="/{{.Section.Key}}">← Voltar</a>{{else}}<a class="btn" href="/{{.Section.Key}}?novo">＋ {{.Section.New}}</a>{{end}}</header>
+{{if .Day.ID}}<a href="/dias">← Dias escolares</a>{{else if and .Form (index .Values "dia_id")}}<a href="/dias?abrir={{index .Values "dia_id"}}">← Voltar ao dia</a>{{else if .Form}}<a href="/{{.Section.Key}}{{if .Filter}}?matricula={{.Filter}}{{end}}">← Voltar</a>{{else}}<a class="btn" href="/{{.Section.Key}}?novo{{if eq .Section.Key "dias"}}&amp;data={{index .Values "data"}}{{end}}{{if .Filter}}&amp;matricula={{.Filter}}{{end}}">＋ {{.Section.New}}</a>{{end}}</header>
 {{if .Form}}
+{{if and (eq .Section.Key "agenda") (not .ID)}}<p class="notice">{{if index .Values "dia_id"}}<a href="/dias?abrir={{index .Values "dia_id"}}">Anexar fotos do caderno no dia escolar →</a>{{else}}<a href="/dias">Abrir um dia escolar para anexar fotos →</a>{{end}}</p>{{end}}
+{{with index .Options "fotos"}}<details class="box journal" data-day="{{index $.Values "dia_id"}}">
+<summary>Consultar fotos do caderno ({{len .}})</summary>
+<div class="gallery">{{range .}}<a href="/foto?id={{.ID}}" target="_blank" rel="noopener"><img class="snapshot" src="/foto?id={{.ID}}" loading="lazy" alt="{{index .Cells 0}}">Ampliar foto ↗</a>{{end}}</div>
+</details>{{end}}
 <form class="box editor" method="post">
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 {{if .Deleting}}
@@ -36,23 +49,103 @@
 {{$value:=index $.Values .Key}}
 <label>{{.Label}}{{if .Required}} *{{end}}
 {{if eq .Kind "textarea"}}<textarea name="{{.Key}}" rows="4">{{ $value }}</textarea>
-{{else if eq .Kind "ref"}}<select name="{{.Key}}" required><option value="">Selecione</option>
-{{range index $.Options .Key}}<option value="{{.ID}}" {{if eq .ID $value}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select>
-{{if not (index $.Options .Key)}}<em>Preencha primeiro o cadastro de {{.Label}}.</em>{{end}}
-{{else if eq .Kind "select"}}<select name="{{.Key}}">{{range .Options}}<option {{if eq . $value}}selected{{end}}>{{.}}</option>{{end}}</select>
+{{else if eq .Kind "ref"}}<select name="{{.Key}}" {{if .Required}}required{{end}}><option value="">Selecione</option>
+{{range index $.Options .Key}}<option value="{{.ID}}" {{if gt (len .Cells) 1}}data-enrollment="{{index .Cells 1}}"{{end}} {{if eq .ID $value}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select>
+{{if not (index $.Options .Key)}}{{if eq .Key "dia_id"}}<a href="/dias?novo">Criar dia escolar</a>{{else if eq .Key "professor"}}<a href="/professores?novo">Cadastrar professor</a>{{else if eq .Key "materia"}}<a href="/materias?novo">Cadastrar matéria</a>{{else if eq .Key "matricula"}}<a href="/matriculas?novo">Cadastrar matrícula</a>{{else}}<em>Preencha primeiro o cadastro de {{.Label}}.</em>{{end}}{{end}}
+{{else if eq .Kind "select"}}<select name="{{.Key}}">{{if not .Required}}<option value="">Selecione</option>{{end}}{{range .Options}}<option {{if eq . $value}}selected{{end}}>{{.}}</option>{{end}}</select>
 {{else}}<input type="{{.Kind}}" name="{{.Key}}" value="{{$value}}" {{if .Required}}required{{end}} {{if eq .Kind "number"}}min="1000" max="9999"{{end}}>{{end}}</label>
 {{end}}</div>
-<footer><button>Salvar</button><a href="/{{.Section.Key}}">Cancelar</a>{{if .ID}}<a class="remove" href="?id={{.ID}}&excluir">Excluir</a>{{end}}</footer>
+<footer><button>Salvar</button>{{if index .Values "dia_id"}}<a href="/dias?abrir={{index .Values "dia_id"}}">Cancelar</a>{{else}}<a href="/{{.Section.Key}}{{if .Filter}}?matricula={{.Filter}}{{end}}">Cancelar</a>{{end}}{{if .ID}}<a class="remove" href="?id={{.ID}}&excluir{{if .Filter}}&amp;matricula={{.Filter}}{{end}}">Excluir</a>{{end}}</footer>
 {{end}}</form>
+{{if and (eq .Section.Key "agenda") (not .Deleting)}}<script src="/agenda.js" defer></script>{{end}}
+{{else if eq .Section.Key "dias"}}
+{{if .Day.ID}}
+<section class="box journal">
+<div class="day-top"><h2>{{.Day.Attendance}}{{if ne .Day.Reason "Não se aplica"}} · {{.Day.Reason}}{{end}}</h2>
+<a class="edit" href="/dias?id={{.Day.ID}}" aria-label="Editar frequência e histórico"><svg aria-hidden="true"><use href="#editar"/></svg></a></div>
+{{if .Day.Notes}}<p class="notes">{{.Day.Notes}}</p>{{end}}
+</section>
+<section class="box journal">
+<h2>Fotos do caderno</h2>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+<form class="upload" action="/foto?dia={{.Day.ID}}" method="post" enctype="multipart/form-data">
+<label>Escolha até 8 fotos<input type="file" name="fotos" accept="image/jpeg,image/png" multiple required></label>
+<button>Salvar fotos</button></form>
+<p>JPEG ou PNG, até 12 MB e 25 megapixels por foto, 32 MB no total. Cada foto vira um item do dia.</p>
+</section>
+<div class="day-top"><h2>Itens do dia</h2><a class="btn" href="/agenda?novo&amp;dia={{.Day.ID}}">＋ Adicionar item</a></div>
+{{template "entries" .}}
+{{else}}
+<form class="filter day-filter">
+<label>Matrícula<select name="matricula"><option value="">Todas as matrículas</option>
+{{range index .Options "matricula"}}<option value="{{.ID}}" {{if eq .ID $.Filter}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label>
+<label>Data<input type="date" name="data" value="{{index .Values "data"}}"></label>
+<button>Filtrar</button><a href="/dias">Limpar</a></form>
+{{range .Days}}
+<article class="box journal">
+<div class="day-top"><h2><a href="/dias?abrir={{.ID}}">{{.Date}} · {{.Enrollment}}</a></h2>
+<a class="edit" href="/dias?id={{.ID}}" aria-label="Editar dia {{.Date}}"><svg aria-hidden="true"><use href="#editar"/></svg></a></div>
+<p>{{.Attendance}}{{if ne .Reason "Não se aplica"}} · {{.Reason}}{{end}} · {{.Count}} {{if eq .Count "1"}}item{{else}}itens{{end}}</p>
+{{if .Notes}}<p class="notes">{{.Notes}}</p>{{end}}
+<a class="open-day" href="/dias?abrir={{.ID}}">Abrir dia →</a>
+</article>
+{{else}}<section class="box empty"><h2>Nenhum dia escolar encontrado</h2>
+{{if index .Options "matricula"}}<p>Crie um dia para registrar a frequência, as fotos e as tarefas.</p><a href="/dias?novo&amp;matricula={{.Filter}}&amp;data={{index .Values "data"}}">Novo dia escolar →</a>
+{{else}}<a href="/matriculas?novo">Cadastrar matrícula →</a>{{end}}</section>{{end}}
+{{end}}
+{{else if eq .Section.Key "agenda"}}
+<form class="agenda-filter" method="get">
+<label>Matrícula<select name="matricula"><option value="">Todas as matrículas</option>
+{{range index .Options "matricula"}}<option value="{{.ID}}" {{if eq .ID $.Filter}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label>
+<label>Tipo<select name="tipo"><option value="">Todos os tipos</option>
+{{range .Agenda.Types}}<option {{if eq . $.Agenda.Kind}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>Situação<select name="estado"><option value="">Todas</option>
+{{range .Agenda.States}}<option {{if eq . $.Agenda.State}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<button>Filtrar</button><a href="/agenda">Limpar</a>
+</form>
+{{template "entries" .}}
+{{else if eq .Title "Grade semanal"}}
+<form class="filter" method="get">
+<label>Matrícula<select name="matricula"><option value="">Todas as matrículas</option>
+{{range index .Options "matricula"}}<option value="{{.ID}}" {{if eq .ID $.Filter}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label>
+<button>Filtrar</button></form>
+{{if not .Rows}}<p class="notice">Nenhuma aula programada. {{if not (index .Counts "materias")}}<a href="/materias?novo">Cadastrar matéria →</a>{{else}}Escolha um dia para adicionar a primeira aula.{{end}}</p>{{end}}
+<div class="week">
+{{range .Week}}
+<section class="box day"><div class="heading"><h2>{{.Name}}</h2><a class="edit" href="/aulas?novo&amp;dia={{.Name}}{{if $.Filter}}&amp;matricula={{$.Filter}}{{end}}" aria-label="Adicionar aula em {{.Name}}">＋</a></div>
+{{range .Classes}}
+<div class="lesson"><div><small>{{if index .Cells 2}}{{index .Cells 2}} – {{index .Cells 3}}{{else}}Sem horário{{end}}</small>
+<h3>{{index .Cells 0}}</h3>{{with index .Cells 5}}<p>{{.}}</p>{{end}}<p>{{index .Cells 4}}</p></div>
+<a class="edit" href="/aulas?id={{.ID}}{{if $.Filter}}&amp;matricula={{$.Filter}}{{end}}" aria-label="Editar aula de {{index .Cells 0}}"><svg aria-hidden="true"><use href="#editar"/></svg></a></div>
+{{else}}<p class="free">Sem aulas</p>{{end}}</section>
+{{end}}</div>
 {{else}}
 {{$home:=eq .Title "Visão geral"}}
 {{if $home}}<div class="cards">{{range .Sections}}<a class="box {{.Key}}" href="/{{.Key}}"><svg><use href="#{{.Key}}"/></svg><b>{{index $.Counts .Key}}</b>{{.Title}} <span>↗</span></a>{{end}}</div>{{end}}
 <section class="box">
 {{if $home}}<div class="heading"><h2>Matrículas recentes</h2><a href="/matriculas">Ver todas →</a></div>{{end}}
 {{if .Rows}}<div class="scroll"><table><thead><tr>{{range .Section.Headers}}<th>{{.}}</th>{{end}}<th></th></tr></thead>
-<tbody>{{range .Rows}}<tr>{{range .Cells}}<td>{{if or (eq . "Ativa") (eq . "Em andamento")}}<strong>{{.}}</strong>{{else}}{{if .}}{{.}}{{else}}—{{end}}{{end}}</td>{{end}}<td><a href="/{{$.Section.Key}}?id={{.ID}}">Editar</a></td></tr>{{end}}</tbody></table></div>
+<tbody>{{range .Rows}}<tr>{{range $i, $cell := .Cells}}<td data-label="{{index $.Section.Headers $i}}">{{if or (eq . "Ativa") (eq . "Em andamento")}}<strong>{{.}}</strong>{{else}}{{if .}}{{.}}{{else}}—{{end}}{{end}}</td>{{end}}<td class="actions">{{if eq $.Section.Key "materias"}}<a class="add-class" href="/aulas?novo&amp;materia={{.ID}}">＋ Aula</a>{{end}}<a class="edit" href="/{{$.Section.Key}}?id={{.ID}}" aria-label="{{$.Section.Edit}} — {{index .Cells 0}}" title="{{$.Section.Edit}}"><svg aria-hidden="true"><use href="#editar"/></svg></a></td></tr>{{end}}</tbody></table></div>
 {{else}}<div class="empty"><svg><use href="#{{.Section.Key}}"/></svg>
 {{if or $home (eq .Section.Key "matriculas")}}<h2>Nenhuma matrícula por enquanto</h2><p>Cadastre um filho, uma escola e um ano letivo para criar a primeira matrícula.</p>
 {{if $home}}{{if not (index .Counts "filhos")}}<a href="/filhos?novo">Cadastrar filho →</a>{{else if not (index .Counts "escolas")}}<a href="/escolas?novo">Cadastrar escola →</a>{{else if not (index .Counts "anos")}}<a href="/anos?novo">Cadastrar ano letivo →</a>{{else}}<a href="/matriculas?novo">Cadastrar matrícula →</a>{{end}}{{end}}
 {{else}}<h2>Nenhum registro ainda</h2><p>{{.Section.Description}}</p><a href="?novo">{{.Section.New}} →</a>{{end}}</div>{{end}}</section>
-{{end}}</main>{{end}}</body></html>
+{{end}}{{end}}</main>{{end}}</body></html>
+
+{{define "entries"}}
+{{range .Agenda.Items}}
+<article class="box entry">
+<div class="when">{{if .Date}}<small>Prazo / data</small><br>{{.Date}}{{else}}{{.DayDate}}{{end}}{{if .Time}} <span>{{.Time}}</span>{{end}}</div>
+<div class="info"><small>{{.Kind}}</small><h2>{{.Title}}</h2>
+{{if .Subject}}<p class="subject">{{.Subject}}</p>{{end}}{{if not $.Day.ID}}<p>{{.Enrollment}}</p><a href="/dias?abrir={{.DayID}}">Dia escolar · {{.DayDate}}</a>{{end}}
+{{if eq .Kind "Foto da agenda"}}<a href="/foto?id={{.ID}}" target="_blank" rel="noopener"><img class="snapshot" loading="lazy" src="/foto?id={{.ID}}" alt="{{.Title}}">Ampliar foto ↗</a>{{end}}
+{{if .Details}}<p class="details">{{.Details}}</p>{{end}}</div>
+<strong data-state="{{.State}}">{{.State}}</strong>
+<a class="edit" href="/agenda?id={{.ID}}" aria-label="Editar item — {{.Title}}" title="Editar item"><svg aria-hidden="true"><use href="#editar"/></svg></a>
+</article>
+{{else}}<section class="box empty"><svg><use href="#agenda"/></svg>
+{{if .Day.ID}}<h2>Nenhum item neste dia</h2>{{else if or .Filter .Agenda.Kind .Agenda.State}}<h2>Nenhum item com esses filtros</h2><a href="/agenda">Ver toda a agenda</a>
+{{else}}<h2>Nenhum item na agenda</h2>
+{{if index .Options "matricula"}}<p>Registre uma tarefa, uma data importante ou um recado.</p><a href="/agenda?novo">Adicionar item →</a>
+{{else}}<p>Cadastre uma matrícula para começar.</p><a href="/matriculas?novo">Cadastrar matrícula →</a>{{end}}{{end}}</section>{{end}}
+{{end}}

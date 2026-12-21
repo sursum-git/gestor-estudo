@@ -1,0 +1,77 @@
+package main
+
+import "net/url"
+
+// A chave composta impede vincular o item a uma matéria de outra matrícula.
+const agendaSchema = `
+CREATE UNIQUE INDEX IF NOT EXISTS materia_vinculo ON materias(id,matricula);
+CREATE TABLE IF NOT EXISTS agenda(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ matricula INTEGER NOT NULL REFERENCES matriculas(id),
+ dia_id INTEGER NOT NULL,
+ foto BLOB, mime TEXT,
+ materia INTEGER,
+ tipo TEXT NOT NULL, titulo TEXT NOT NULL, detalhes TEXT NOT NULL,
+ data TEXT NOT NULL, hora TEXT NOT NULL, estado TEXT NOT NULL,
+ CHECK((tipo='Foto da agenda') = (foto IS NOT NULL)),
+ FOREIGN KEY(dia_id,matricula) REFERENCES dias(id,matricula),
+ FOREIGN KEY(materia,matricula) REFERENCES materias(id,matricula));
+CREATE INDEX IF NOT EXISTS agenda_dia ON agenda(dia_id);
+CREATE INDEX IF NOT EXISTS agenda_data ON agenda(data,hora);
+`
+
+var itemTypes = []string{
+	"Estudo ou revisão", "Lição de casa", "Entrega de trabalho", "Prova ou avaliação",
+	"Apresentação", "Lembrete escolar", "Evento ou passeio", "Reunião",
+	"Material a levar", "Autorização ou documento", "Advertência", "Recado", "Outro",
+}
+var itemStates = []string{"Pendente", "Em andamento", "Concluído", "Ciente", "Cancelado"}
+
+var agenda = section{
+	Key: "agenda", Title: "Agenda", New: "Adicionar item", Edit: "Editar item",
+	Description: "Organize estudos, entregas e recados por data e matrícula.",
+	Fields: []field{
+		f("dia_id", "Dia escolar", "ref*"), f("materia", "Matéria (opcional)", "ref"),
+		choice("tipo", "Tipo", itemTypes...), f("titulo", "Título", "text*"),
+		f("data", "Prazo ou data do compromisso (opcional)", "date"), f("hora", "Horário", "time"),
+		choice("estado", "Situação", itemStates...), f("detalhes", "Conteúdo, páginas ou instruções", "textarea"),
+	},
+	Query: `SELECT i.id,i.titulo,i.tipo,i.estado,coalesce(strftime('%d/%m/%Y',i.data),''),i.hora,
+ v.descricao,coalesce(t.nome,''),i.detalhes,d.id,strftime('%d/%m/%Y',d.data)
+ FROM agenda i JOIN dias d ON d.id=i.dia_id JOIN vinculos v ON v.id=i.matricula LEFT JOIN materias t ON t.id=i.materia
+ WHERE (?='' OR i.dia_id=?) AND (?='' OR i.matricula=?) AND (?='' OR i.tipo=?) AND (?='' OR i.estado=?)
+ ORDER BY i.estado IN ('Concluído','Ciente','Cancelado'),coalesce(nullif(i.data,''),d.data),i.hora='',i.hora,i.id`,
+}
+
+type agendaItem struct {
+	ID, Title, Kind, State, Date, Time, Enrollment, Subject, Details, DayID, DayDate string
+}
+type agendaList struct {
+	Items         []agendaItem
+	Types, States []string
+	Kind, State   string
+}
+
+func (a *app) loadAgenda(v *view, q url.Values) error {
+	options, err := a.list(refs["matricula"])
+	if err != nil {
+		return err
+	}
+	v.Options["matricula"] = options
+	v.Filter = q.Get("matricula")
+	list := agendaList{Types: append([]string{"Foto da agenda"}, itemTypes...), States: itemStates, Kind: q.Get("tipo"), State: q.Get("estado")}
+	rows, err := a.db.Query(agenda.Query, q.Get("dia"), q.Get("dia"), v.Filter, v.Filter, list.Kind, list.Kind, list.State, list.State)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i agendaItem
+		if err := rows.Scan(&i.ID, &i.Title, &i.Kind, &i.State, &i.Date, &i.Time, &i.Enrollment, &i.Subject, &i.Details, &i.DayID, &i.DayDate); err != nil {
+			return err
+		}
+		list.Items = append(list.Items, i)
+	}
+	v.Agenda = list
+	return rows.Err()
+}

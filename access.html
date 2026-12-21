@@ -1,0 +1,36 @@
+{{define "accounts"}}
+<header><div><small>Administração</small><h1>Usuários</h1><p>Escolha quem pode consultar os dados de cada filho.</p></div></header>
+{{range .Users}}<article class="box journal"><div class="day-top"><div><h2>{{index .Cells 0}}</h2>
+<p>{{index .Cells 1}} · {{index .Cells 2}}</p><p>{{index .Cells 3}}</p></div>
+<a class="edit" aria-label="Editar usuário {{index .Cells 0}}" href="/usuarios?id={{.ID}}#conta"><svg aria-hidden="true"><use href="#editar"/></svg></a></div></article>{{end}}
+<form id="conta" method="post" class="box editor">
+<h2>{{if .ID}}Editar usuário{{else}}Novo usuário{{end}}</h2>
+<p>Responsáveis podem consultar todos os dados dos filhos selecionados. Professores particulares veem matérias, grade e atividades de estudo. Só o administrador altera os registros.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
+<div class="fields">
+<label>Usuário<input name="usuario" value="{{.Name}}" required minlength="3" maxlength="40" autocomplete="off"></label>
+<label>Perfil<select name="perfil" required><option value="">Selecione</option><option {{if eq .Role "Responsável"}}selected{{end}}>Responsável</option><option {{if eq .Role "Professor particular"}}selected{{end}}>Professor particular</option></select></label>
+<label>{{if .ID}}Nova senha (deixe em branco para manter){{else}}Senha (mínimo de 12 caracteres){{end}}<input name="senha" type="password" autocomplete="new-password" minlength="12" {{if not .ID}}required{{end}}></label>
+<label class="check"><input type="checkbox" name="ativo" {{if .Active}}checked{{end}}> Acesso ativo</label>
+</div>
+<fieldset><legend>Filhos autorizados</legend>
+{{range .Children}}<label class="check"><input type="checkbox" name="filho" value="{{.ID}}" {{if index $.Selected .ID}}checked{{end}}> {{index .Cells 0}} · #{{.ID}}</label>
+{{else}}<a href="/filhos?novo">Cadastre um filho para liberar o acesso →</a>{{end}}</fieldset>
+{{if .ID}}<p>Ao salvar, essa pessoa precisará entrar novamente. Desmarque “Acesso ativo” para bloquear a conta.</p>{{end}}
+<footer><button>Salvar usuário</button><a href="/usuarios">Cancelar</a></footer>
+</form>
+{{end}}
+
+{{define "reader"}}
+<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}</nav>
+<form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
+<main><header><div><small>{{.User.Role}} · Somente consulta</small><h1>{{.Current.Title}}</h1></div></header>
+{{if .Children}}
+<div class="children">{{range .Children}}<a href="/{{$.Current.Key}}?filho={{.ID}}" {{if eq $.Child .ID}}aria-current="true"{{end}}>{{index .Cells 0}} · #{{.ID}}</a>{{end}}</div>
+{{range .Current.Rows}}
+<article class="box journal"><h2>{{index .Cells 0}}</h2>
+{{range $i,$value:=.Cells}}{{if and $i $value}}<p class="notes"><span>{{index $.Current.Labels $i}}</span> · {{$value}}</p>{{end}}{{end}}
+{{if and (eq $.Current.Key "agenda") (eq (index .Cells 1) "Foto da agenda")}}<a href="/foto?id={{.ID}}" target="_blank" rel="noopener"><img class="snapshot" loading="lazy" src="/foto?id={{.ID}}" alt="{{index .Cells 0}}">Ampliar foto ↗</a>{{end}}
+</article>{{else}}<section class="box empty">Nenhum registro para este filho.</section>{{end}}
+{{else}}<section class="box empty">Nenhum filho vinculado à sua conta.</section>{{end}}</main>
+{{end}}

@@ -1,0 +1,8 @@
+*
+!*.go
+!go.mod
+!go.sum
+!page.html
+!access.html
+!style.css
+!agenda.js

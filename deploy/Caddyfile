@@ -1,0 +1,8 @@
+{$SITE_HOST} {
+    header {
+        Referrer-Policy no-referrer
+        Strict-Transport-Security max-age=2592000
+        -Server
+    }
+    reverse_proxy app:3000
+}

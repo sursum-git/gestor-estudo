@@ -31,6 +31,8 @@ services:
       - "443:443"
     environment:
       SITE_HOST: "${SITE_HOST:?Defina o domínio do site}"
+      NO_PROXY: "app,localhost,127.0.0.1"
+      no_proxy: "app,localhost,127.0.0.1"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - certificados:/data

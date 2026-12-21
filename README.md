@@ -64,8 +64,8 @@ O banco em `data/gestor.db` fica no computador que executa o serviço, sem cript
 | Concluída | [#2 Filhos e escolas](https://github.com/sursum-git/gestor-estudo/issues/2) | v0.1.0 |
 | Concluída | [#3 Anos letivos e matrículas](https://github.com/sursum-git/gestor-estudo/issues/3) | v0.1.0 |
 | Concluída | [#4 Painel e publicação](https://github.com/sursum-git/gestor-estudo/issues/4) | v0.1.0 |
-| Planejada | [#5 Disciplinas](https://github.com/sursum-git/gestor-estudo/issues/5) | A definir |
-| Planejada | [#6 Rotina de estudos](https://github.com/sursum-git/gestor-estudo/issues/6) | A definir |
+| Concluída | [#5 Disciplinas](https://github.com/sursum-git/gestor-estudo/issues/5) | `fe56c5c` |
+| Concluída | [#6 Rotina de estudos](https://github.com/sursum-git/gestor-estudo/issues/6) | `fe56c5c` |
 
 Abra uma Issue por tarefa, cite seu número no commit e agrupe as entregas em um milestone. Registre as Issues incluídas nas notas de cada release. Confira as [tarefas abertas](https://github.com/sursum-git/gestor-estudo/issues) e o [histórico de versões](https://github.com/sursum-git/gestor-estudo/releases).
 

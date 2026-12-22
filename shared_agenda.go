@@ -1,0 +1,332 @@
+package main
+
+import (
+	"database/sql"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const sharedAgendaSchema = `
+CREATE TABLE IF NOT EXISTS turmas(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ escola INTEGER NOT NULL REFERENCES escolas(id),
+ letivo INTEGER NOT NULL REFERENCES anos(id),
+ nivel TEXT NOT NULL, nome TEXT NOT NULL,
+ UNIQUE(escola,letivo,nivel,nome));
+CREATE TABLE IF NOT EXISTS agenda_turma(
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ turma INTEGER NOT NULL REFERENCES turmas(id), autor INTEGER NOT NULL,
+ tipo TEXT NOT NULL, titulo TEXT NOT NULL, disciplina TEXT NOT NULL DEFAULT '', detalhes TEXT NOT NULL DEFAULT '',
+ data TEXT NOT NULL, hora TEXT NOT NULL DEFAULT '', criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS agenda_turma_confirmacoes(
+ item INTEGER NOT NULL REFERENCES agenda_turma(id) ON DELETE CASCADE,
+ usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ PRIMARY KEY(item,usuario));
+CREATE TABLE IF NOT EXISTS agenda_turma_copias(
+ item INTEGER NOT NULL REFERENCES agenda_turma(id) ON DELETE CASCADE,
+ matricula INTEGER NOT NULL REFERENCES matriculas(id) ON DELETE CASCADE,
+ agenda INTEGER NOT NULL REFERENCES agenda(id) ON DELETE CASCADE,
+ PRIMARY KEY(item,matricula));
+`
+
+func migrateSharedAgenda(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var hasClassID bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('matriculas') WHERE name='turma_id')").Scan(&hasClassID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(sharedAgendaSchema); err != nil {
+		return err
+	}
+	if !hasClassID {
+		if _, err = tx.Exec("ALTER TABLE matriculas ADD COLUMN turma_id INTEGER REFERENCES turmas(id)"); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.Exec(`INSERT OR IGNORE INTO turmas(escola,letivo,nivel,nome)
+ SELECT escola,letivo,nivel,trim(turma) FROM matriculas WHERE trim(turma)<>'';
+ UPDATE matriculas SET turma_id=(SELECT t.id FROM turmas t WHERE t.escola=matriculas.escola AND t.letivo=matriculas.letivo AND t.nivel=matriculas.nivel AND t.nome=trim(matriculas.turma))
+ WHERE turma_id IS NULL AND trim(turma)<>'';`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (a *app) syncEnrollmentClass(enrollment string) error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var school, year, level, name string
+	if err = tx.QueryRow("SELECT escola,letivo,nivel,trim(turma) FROM matriculas WHERE id=?", enrollment).Scan(&school, &year, &level, &name); err != nil {
+		return err
+	}
+	if name == "" {
+		_, err = tx.Exec("UPDATE matriculas SET turma_id=NULL WHERE id=?", enrollment)
+		if err != nil {
+			return err
+		}
+		return tx.Commit()
+	}
+	if _, err = tx.Exec("INSERT OR IGNORE INTO turmas(escola,letivo,nivel,nome) VALUES(?,?,?,?)", school, year, level, name); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE matriculas SET turma_id=(SELECT id FROM turmas WHERE escola=? AND letivo=? AND nivel=? AND nome=?) WHERE id=?`, school, year, level, name, enrollment)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type sharedItem struct {
+	ID, Class, Author, Type, Title, Subject, Details, Date, Time, Confirmations string
+	Confirmed                                                                   bool
+}
+
+type sharedAgendaView struct {
+	User        identity
+	Classes     []row
+	Class       string
+	Items       []sharedItem
+	Types       []string
+	Error       string
+	Enrollments []row
+}
+
+func (a *app) sharedClasses(u identity) ([]row, error) {
+	if u.ID == 0 {
+		return a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
+ FROM turmas t JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`)
+	}
+	if u.Role != "Responsável" {
+		return nil, nil
+	}
+	return a.list(`SELECT DISTINCT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
+ FROM turmas t JOIN matriculas m ON m.turma_id=t.id JOIN acessos x ON x.filho=m.filho JOIN usuarios u ON u.id=x.usuario
+ JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
+ WHERE u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa' ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`, u.ID, u.Version)
+}
+
+func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
+	classes, err := a.sharedClasses(u)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if len(classes) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	class := r.URL.Query().Get("turma")
+	if class == "" {
+		class = classes[0].ID
+	}
+	allowed := false
+	for _, c := range classes {
+		if c.ID == class {
+			allowed = true
+		}
+	}
+	if !allowed {
+		http.NotFound(w, r)
+		return
+	}
+	v := sharedAgendaView{User: u, Classes: classes, Class: class, Types: itemTypes}
+	v.Enrollments, err = a.sharedEnrollments(u, class)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if r.Method == http.MethodPost {
+		if r.PostForm.Get("confirmar") != "" {
+			if u.ID == 0 || u.Role != "Responsável" {
+				http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
+				return
+			}
+			item, itemErr := sharedNumber(r.PostForm.Get("confirmar"))
+			if itemErr != nil {
+				http.NotFound(w, r)
+				return
+			}
+			result, confirmErr := a.db.Exec(`INSERT OR IGNORE INTO agenda_turma_confirmacoes(item,usuario)
+ SELECT ?,? WHERE EXISTS(SELECT 1 FROM agenda_turma WHERE id=? AND turma=?)`, item, u.ID, item, class)
+			if confirmErr != nil {
+				fail(w, confirmErr)
+				return
+			}
+			if affected, _ := result.RowsAffected(); affected == 0 {
+				var exists bool
+				if confirmErr = a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM agenda_turma_confirmacoes WHERE item=? AND usuario=?)", item, u.ID).Scan(&exists); confirmErr != nil || !exists {
+					http.NotFound(w, r)
+					return
+				}
+			}
+			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
+			return
+		}
+		if r.PostForm.Get("copiar") != "" {
+			if u.ID == 0 || u.Role != "Responsável" {
+				http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
+				return
+			}
+			item, itemErr := sharedNumber(r.PostForm.Get("copiar"))
+			enrollment, enrollmentErr := sharedNumber(r.PostForm.Get("matricula"))
+			if itemErr != nil || enrollmentErr != nil || a.copySharedItem(u, class, item, enrollment) != nil {
+				http.NotFound(w, r)
+				return
+			}
+			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
+			return
+		}
+		if u.ID != 0 && u.Role != "Responsável" {
+			http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
+			return
+		}
+		kind := strings.TrimSpace(r.PostForm.Get("tipo"))
+		title := strings.TrimSpace(r.PostForm.Get("titulo"))
+		subject := strings.TrimSpace(r.PostForm.Get("disciplina"))
+		details := strings.TrimSpace(r.PostForm.Get("detalhes"))
+		date := strings.TrimSpace(r.PostForm.Get("data"))
+		hour := strings.TrimSpace(r.PostForm.Get("hora"))
+		v.Error = validateSharedItem(kind, title, subject, details, date, hour)
+		if v.Error == "" {
+			_, err = a.db.Exec(`INSERT INTO agenda_turma(turma,autor,tipo,titulo,disciplina,detalhes,data,hora)
+ VALUES(?,?,?,?,?,?,?,?)`, class, u.ID, kind, title, subject, details, date, hour)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
+			return
+		}
+	}
+	rows, err := a.db.Query(`SELECT i.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome,
+ CASE WHEN i.autor=0 THEN 'Administração' ELSE u.login END,i.tipo,i.titulo,i.disciplina,i.detalhes,
+ strftime('%d/%m/%Y',i.data),i.hora,CAST((SELECT count(*) FROM agenda_turma_confirmacoes c WHERE c.item=i.id) AS TEXT),
+ EXISTS(SELECT 1 FROM agenda_turma_confirmacoes c WHERE c.item=i.id AND c.usuario=?)
+ FROM agenda_turma i JOIN turmas t ON t.id=i.turma JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
+ LEFT JOIN usuarios u ON u.id=i.autor WHERE i.turma=? ORDER BY i.data DESC,i.hora DESC,i.id DESC`, u.ID, class)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i sharedItem
+		if err = rows.Scan(&i.ID, &i.Class, &i.Author, &i.Type, &i.Title, &i.Subject, &i.Details, &i.Date, &i.Time, &i.Confirmations, &i.Confirmed); err != nil {
+			fail(w, err)
+			return
+		}
+		v.Items = append(v.Items, i)
+	}
+	if err = rows.Err(); err != nil {
+		fail(w, err)
+		return
+	}
+	render(w, view{Title: "Agenda compartilhada", Shared: &v})
+}
+
+func (a *app) sharedEnrollments(u identity, class string) ([]row, error) {
+	if u.ID == 0 {
+		return a.list(`SELECT m.id,f.nome || ' · ' || m.nivel || CASE WHEN m.turma<>'' THEN ' · Turma ' || m.turma ELSE '' END
+ FROM matriculas m JOIN filhos f ON f.id=m.filho WHERE m.turma_id=? ORDER BY f.nome`, class)
+	}
+	return a.list(`SELECT DISTINCT m.id,f.nome || ' · ' || m.nivel || CASE WHEN m.turma<>'' THEN ' · Turma ' || m.turma ELSE '' END
+ FROM matriculas m JOIN filhos f ON f.id=m.filho JOIN acessos x ON x.filho=f.id JOIN usuarios u ON u.id=x.usuario
+ WHERE m.turma_id=? AND u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa' ORDER BY f.nome`, class, u.ID, u.Version)
+}
+
+func sharedNumber(value string) (int64, error) {
+	id, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || id < 1 {
+		return 0, strconv.ErrSyntax
+	}
+	return id, nil
+}
+
+func (a *app) copySharedItem(u identity, class string, item, enrollment int64) error {
+	tx, err := a.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var allowed bool
+	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM matriculas m JOIN acessos x ON x.filho=m.filho JOIN usuarios u ON u.id=x.usuario
+ WHERE m.id=? AND m.turma_id=? AND u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa')`, enrollment, class, u.ID, u.Version).Scan(&allowed)
+	if err != nil || !allowed {
+		return sql.ErrNoRows
+	}
+	var already bool
+	if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM agenda_turma_copias WHERE item=? AND matricula=?)", item, enrollment).Scan(&already); err != nil || already {
+		return err
+	}
+	var kind, title, subject, details, date, hour string
+	if err = tx.QueryRow("SELECT tipo,titulo,disciplina,detalhes,data,hora FROM agenda_turma WHERE id=? AND turma=?", item, class).Scan(&kind, &title, &subject, &details, &date, &hour); err != nil {
+		return err
+	}
+	_, err = tx.Exec("INSERT OR IGNORE INTO dias(matricula,data) VALUES(?,?)", enrollment, date)
+	if err != nil {
+		return err
+	}
+	var day int64
+	if err = tx.QueryRow("SELECT id FROM dias WHERE matricula=? AND data=?", enrollment, date).Scan(&day); err != nil {
+		return err
+	}
+	var matter sql.NullInt64
+	err = tx.QueryRow("SELECT id FROM materias WHERE matricula=? AND nome=? COLLATE NOCASE", enrollment, subject).Scan(&matter)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	state := "Pendente"
+	if kind == "Recado" || kind == "Autorização ou documento" {
+		state = "Ciente"
+	}
+	result, err := tx.Exec(`INSERT INTO agenda(matricula,dia_id,materia,tipo,titulo,detalhes,data,hora,estado)
+ VALUES(?,?,?,?,?,?,?,?,?)`, enrollment, day, matter, kind, title, details, date, hour, state)
+	if err != nil {
+		return err
+	}
+	agenda, err := result.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err = tx.Exec("INSERT INTO agenda_turma_copias(item,matricula,agenda) VALUES(?,?,?)", item, enrollment, agenda); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func validateSharedItem(kind, title, subject, details, date, hour string) string {
+	if !contains(itemTypes, kind) {
+		return "Escolha o tipo do item."
+	}
+	if title == "" || len(title) > 4000 || len(subject) > 4000 || len(details) > 4000 {
+		return "Confira o título e os detalhes do item."
+	}
+	if _, err := time.Parse(time.DateOnly, date); err != nil {
+		return "Confira a data do item."
+	}
+	if hour != "" {
+		parsed, err := time.Parse("15:04", hour)
+		if err != nil || parsed.Format("15:04") != hour {
+			return "Confira o horário do item."
+		}
+	}
+	return ""
+}
+
+func contains(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}

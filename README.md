@@ -52,6 +52,12 @@ Em **Adicionar item**, consulte as fotos do dia e escolha a matéria, se necess�
 
 A agenda mostra primeiro os itens pendentes ou em andamento, por data. Use o lápis para atualizar a situação. Marque um recado como **Ciente** ou uma tarefa como **Concluído**. Filtre por matrícula, tipo ou situação. Os lembretes ficam na agenda, sem envio de notificações.
 
+## Agenda compartilhada da turma
+
+Responsáveis que tenham filhos em matrículas ativas da mesma escola, ano letivo, série e turma podem compartilhar deveres, provas, materiais e recados. O campo **Turma** da matrícula cria ou reutiliza esse grupo automaticamente.
+
+Em **Agenda compartilhada**, publique somente informações comuns da sala. Cada responsável pode confirmar um item e copiá-lo para o dia escolar do próprio filho. A cópia mantém a disciplina quando houver uma matéria com o mesmo nome naquela matrícula. Frequência, fotos, observações e demais dados individuais nunca são compartilhados.
+
 ## Privacidade
 
 O banco em `data/gestor.db` fica no computador que executa o serviço, sem criptografia própria. Proteja o disco e as cópias de segurança. Para fazer backup, pare a aplicação e copie a pasta data inteira. Para restaurar, use a cópia com o serviço parado. Nunca publique senhas, bancos, fotos ou dados reais de crianças em commits, Issues ou anexos.

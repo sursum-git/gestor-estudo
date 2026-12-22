@@ -1,0 +1,266 @@
+package main
+
+import (
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+func TestMatriculaComTurmaCriaGrupoCompartilhado(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("senha=teste-administrador"))
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, login)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("login: %d", w.Code)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/matriculas?novo", strings.NewReader("filho=1&escola=1&letivo=1&nivel=5%C2%BA+ano&turma=A&inicio=2026-02-01&estado=Ativa"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.AddCookie(w.Result().Cookies()[0])
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("matrícula: %d %s", w.Code, w.Body.String())
+	}
+	var class sql.NullInt64
+	if err = a.db.QueryRow("SELECT turma_id FROM matriculas WHERE id=1").Scan(&class); err != nil || !class.Valid {
+		t.Fatalf("turma compartilhada: %#v %v", class, err)
+	}
+}
+
+func TestAgendaCompartilhadaMostraItensDaTurmaDoResponsavel(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5º ano','A',1,'2026-02-01','Ativa');
+ INSERT INTO agenda_turma(turma,autor,tipo,titulo,disciplina,detalhes,data,hora) VALUES(1,0,'Lição de casa','Exercícios 3 e 4','Matemática','Caderno','2026-03-10','');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := a.routes()
+	call := func(c *http.Cookie, path, data string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if data != "" {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(user, password string) *http.Cookie {
+		w := call(nil, "/login", "usuario="+url.QueryEscape(user)+"&senha="+url.QueryEscape(password))
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("login %s: %d %s", user, w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	admin := login("admin", "teste-administrador")
+	w := call(admin, "/usuarios", "usuario=mae&senha=teste-responsavel&perfil=Respons%C3%A1vel&ativo=on&filho=1")
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("conta: %d %s", w.Code, w.Body.String())
+	}
+
+	parent := login("mae", "teste-responsavel")
+	w = call(parent, "/compartilhado", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Exercícios 3 e 4") || !strings.Contains(w.Body.String(), "Turma A") {
+		t.Fatalf("agenda compartilhada: %d %s", w.Code, w.Body.String())
+	}
+	w = call(parent, "/", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `href="/compartilhado"`) {
+		t.Fatalf("atalho da agenda compartilhada: %d %s", w.Code, w.Body.String())
+	}
+	if _, err = a.db.Exec("UPDATE matriculas SET estado='Transferida' WHERE id=1"); err != nil {
+		t.Fatal(err)
+	}
+	if w = call(parent, "/compartilhado", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("turma encerrada: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestResponsavelPublicaItemParaSuaTurma(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5º ano','A',1,'2026-02-01','Ativa');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	call := func(c *http.Cookie, path, data string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if data != "" {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(user, password string) *http.Cookie {
+		w := call(nil, "/login", "usuario="+url.QueryEscape(user)+"&senha="+url.QueryEscape(password))
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("login %s: %d %s", user, w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	admin := login("admin", "teste-administrador")
+	if w := call(admin, "/usuarios", "usuario=mae&senha=teste-responsavel&perfil=Respons%C3%A1vel&ativo=on&filho=1"); w.Code != http.StatusSeeOther {
+		t.Fatalf("conta: %d %s", w.Code, w.Body.String())
+	}
+
+	w := call(login("mae", "teste-responsavel"), "/compartilhado?turma=1", "tipo=Lição+de+casa&titulo=Exercícios+3+e+4&disciplina=Matemática&detalhes=Caderno&data=2026-03-10")
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("publicação: %d %s", w.Code, w.Body.String())
+	}
+	var title, author string
+	if err = a.db.QueryRow("SELECT titulo,CAST(autor AS TEXT) FROM agenda_turma").Scan(&title, &author); err != nil || title != "Exercícios 3 e 4" || author != "1" {
+		t.Fatalf("item compartilhado: %q %q %v", title, author, err)
+	}
+}
+
+func TestResponsavelCopiaItemDaTurmaParaODiaDoFilho(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5º ano','A',1,'2026-02-01','Ativa');
+ INSERT INTO materias(matricula,nome) VALUES(1,'Matemática');
+ INSERT INTO agenda_turma(turma,autor,tipo,titulo,disciplina,detalhes,data,hora) VALUES(1,0,'Lição de casa','Exercícios 3 e 4','Matemática','Caderno','2026-03-10','14:00');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	call := func(c *http.Cookie, path, data string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if data != "" {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(user, password string) *http.Cookie {
+		w := call(nil, "/login", "usuario="+url.QueryEscape(user)+"&senha="+url.QueryEscape(password))
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("login %s: %d %s", user, w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	admin := login("admin", "teste-administrador")
+	if w := call(admin, "/usuarios", "usuario=mae&senha=teste-responsavel&perfil=Respons%C3%A1vel&ativo=on&filho=1"); w.Code != http.StatusSeeOther {
+		t.Fatalf("conta: %d %s", w.Code, w.Body.String())
+	}
+	w := call(login("mae", "teste-responsavel"), "/compartilhado?turma=1", "copiar=1&matricula=1")
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("cópia: %d %s", w.Code, w.Body.String())
+	}
+	var title, subject, date, hour string
+	if err = a.db.QueryRow(`SELECT i.titulo,t.nome,d.data,i.hora FROM agenda i JOIN dias d ON d.id=i.dia_id JOIN materias t ON t.id=i.materia`).Scan(&title, &subject, &date, &hour); err != nil || title != "Exercícios 3 e 4" || subject != "Matemática" || date != "2026-03-10" || hour != "14:00" {
+		t.Fatalf("cópia do item: %q %q %q %q %v", title, subject, date, hour, err)
+	}
+}
+
+func TestResponsavelConfirmaItemDaSuaTurmaUmaVez(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5º ano','A',1,'2026-02-01','Ativa');
+ INSERT INTO agenda_turma(turma,autor,tipo,titulo,data) VALUES(1,0,'Recado','Uniforme','2026-03-10');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	call := func(c *http.Cookie, path, data string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if data != "" {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(user, password string) *http.Cookie {
+		w := call(nil, "/login", "usuario="+url.QueryEscape(user)+"&senha="+url.QueryEscape(password))
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("login %s: %d %s", user, w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	admin := login("admin", "teste-administrador")
+	if w := call(admin, "/usuarios", "usuario=mae&senha=teste-responsavel&perfil=Respons%C3%A1vel&ativo=on&filho=1"); w.Code != http.StatusSeeOther {
+		t.Fatalf("conta: %d %s", w.Code, w.Body.String())
+	}
+	parent := login("mae", "teste-responsavel")
+	for range 2 {
+		if w := call(parent, "/compartilhado?turma=1", "confirmar=1"); w.Code != http.StatusSeeOther {
+			t.Fatalf("confirmação: %d %s", w.Code, w.Body.String())
+		}
+	}
+	var count int
+	if err = a.db.QueryRow("SELECT count(*) FROM agenda_turma_confirmacoes WHERE item=1 AND usuario=1").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("confirmações: %d %v", count, err)
+	}
+}

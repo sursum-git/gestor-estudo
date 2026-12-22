@@ -68,13 +68,20 @@ func openApp(path, password string) (*app, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = migrateSharedAgenda(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &app{db: db, password: sha256.Sum256([]byte(password)), sessions: map[string]session{}, limits: map[int]throttle{}}, nil
 }
 
 //go:embed access.html
 var accessMarkup string
 
-var page = template.Must(template.New("page").Parse(markup + accessMarkup))
+//go:embed shared.html
+var sharedMarkup string
+
+var page = template.Must(template.New("page").Parse(markup + accessMarkup + sharedMarkup))
 
 func render(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -124,6 +131,10 @@ func (a *app) routes() http.Handler {
 			a.mu.Unlock()
 			http.SetCookie(w, &http.Cookie{Name: "sessao", Path: "/", MaxAge: -1, HttpOnly: true})
 			http.Redirect(w, r, "/login", 303)
+			return
+		}
+		if r.URL.Path == "/compartilhado" {
+			a.sharedAgenda(w, r, user)
 			return
 		}
 		if user.ID != 0 {

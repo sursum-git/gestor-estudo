@@ -312,3 +312,58 @@ func TestProfessoraPublicaSomenteNasTurmasVinculadas(t *testing.T) {
 		t.Fatalf("publicação fora da turma: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestModeracaoDaAgendaCompartilhada(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	salt := "teste-salt"
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Ana'),('Beto');
+ INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa'); INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5º ano','A',1,'2026-02-01','Ativa'),(2,1,1,'5º ano','A',1,'2026-02-01','Ativa');
+ INSERT INTO usuarios(login,perfil,salt,senha,ativo) VALUES('mae','Responsável',?,?,1),('pai','Responsável',?,?,1);
+ INSERT INTO acessos(usuario,filho) VALUES(1,1),(2,2);
+ INSERT INTO agenda_turma(turma,autor,tipo,titulo,data) VALUES(1,1,'Recado','Uniforme','2026-03-10');`, salt, keyFor("teste-mae", salt), salt, keyFor("teste-pai", salt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	call := func(c *http.Cookie, data string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/compartilhado?turma=1", strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.AddCookie(c)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(name, password string) *http.Cookie {
+		r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("usuario="+url.QueryEscape(name)+"&senha="+url.QueryEscape(password)))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 303 {
+			t.Fatalf("login %s: %d", name, w.Code)
+		}
+		return w.Result().Cookies()[0]
+	}
+	mother, father, admin := login("mae", "teste-mae"), login("pai", "teste-pai"), login("admin", "teste-administrador")
+	if w := call(mother, "editar=1&tipo=Recado&titulo=Uniforme+azul&data=2026-03-10"); w.Code != 303 {
+		t.Fatalf("edição: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(father, "editar=1&tipo=Recado&titulo=Outro&data=2026-03-10"); w.Code != 403 {
+		t.Fatalf("edição de terceiro: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(father, "sinalizar=1&motivo=Conferir+a+cor"); w.Code != 303 {
+		t.Fatalf("sinalização: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(admin, "resolver=1"); w.Code != 303 {
+		t.Fatalf("resolução: %d %s", w.Code, w.Body.String())
+	}
+	var title, state string
+	if err = a.db.QueryRow("SELECT i.titulo,s.estado FROM agenda_turma i JOIN agenda_turma_sinalizacoes s ON s.item=i.id").Scan(&title, &state); err != nil || title != "Uniforme azul" || state != "Resolvida" {
+		t.Fatalf("moderação: %q %q %v", title, state, err)
+	}
+}

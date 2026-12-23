@@ -33,6 +33,10 @@ CREATE TABLE IF NOT EXISTS turma_professor(
  usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
  turma INTEGER NOT NULL REFERENCES turmas(id) ON DELETE CASCADE,
  PRIMARY KEY(usuario,turma));
+CREATE TABLE IF NOT EXISTS agenda_turma_sinalizacoes(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, item INTEGER NOT NULL REFERENCES agenda_turma(id) ON DELETE CASCADE,
+ usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, motivo TEXT NOT NULL,
+ estado TEXT NOT NULL DEFAULT 'Aberta', resolvida_por INTEGER, UNIQUE(item,usuario));
 `
 
 func migrateSharedAgenda(db *sql.DB) error {
@@ -154,6 +158,69 @@ func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 		return
 	}
 	if r.Method == http.MethodPost {
+		if r.PostForm.Get("editar") != "" {
+			item, e := sharedNumber(r.PostForm.Get("editar"))
+			if e != nil {
+				http.NotFound(w, r)
+				return
+			}
+			var author int
+			e = a.db.QueryRow("SELECT autor FROM agenda_turma WHERE id=? AND turma=?", item, class).Scan(&author)
+			if e != nil {
+				http.NotFound(w, r)
+				return
+			}
+			if u.ID != 0 && author != u.ID {
+				http.Error(w, "Sem permissão para editar este item.", 403)
+				return
+			}
+			kind, title, date := strings.TrimSpace(r.PostForm.Get("tipo")), strings.TrimSpace(r.PostForm.Get("titulo")), strings.TrimSpace(r.PostForm.Get("data"))
+			if msg := validateSharedItem(kind, title, "", strings.TrimSpace(r.PostForm.Get("detalhes")), date, strings.TrimSpace(r.PostForm.Get("hora"))); msg != "" {
+				v.Error = msg
+			} else {
+				_, e = a.db.Exec("UPDATE agenda_turma SET tipo=?,titulo=?,disciplina=?,detalhes=?,data=?,hora=? WHERE id=?", kind, title, strings.TrimSpace(r.PostForm.Get("disciplina")), strings.TrimSpace(r.PostForm.Get("detalhes")), date, strings.TrimSpace(r.PostForm.Get("hora")), item)
+				if e != nil {
+					fail(w, e)
+					return
+				}
+				http.Redirect(w, r, "/compartilhado?turma="+class, 303)
+				return
+			}
+		}
+		if r.PostForm.Get("sinalizar") != "" {
+			item, e := sharedNumber(r.PostForm.Get("sinalizar"))
+			reason := strings.TrimSpace(r.PostForm.Get("motivo"))
+			if e != nil || u.ID == 0 || u.Role != "Responsável" || reason == "" || len(reason) > 4000 {
+				http.Error(w, "Sinalização inválida.", 400)
+				return
+			}
+			result, e := a.db.Exec("INSERT OR IGNORE INTO agenda_turma_sinalizacoes(item,usuario,motivo) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM agenda_turma WHERE id=? AND turma=?)", item, u.ID, reason, item, class)
+			if e != nil {
+				fail(w, e)
+				return
+			}
+			n, _ := result.RowsAffected()
+			if n == 0 {
+				http.NotFound(w, r)
+				return
+			}
+			http.Redirect(w, r, "/compartilhado?turma="+class, 303)
+			return
+		}
+		if r.PostForm.Get("resolver") != "" {
+			item, e := sharedNumber(r.PostForm.Get("resolver"))
+			if e != nil || u.ID != 0 {
+				http.Error(w, "Sem permissão.", 403)
+				return
+			}
+			_, e = a.db.Exec("UPDATE agenda_turma_sinalizacoes SET estado='Resolvida',resolvida_por=0 WHERE item=?", item)
+			if e != nil {
+				fail(w, e)
+				return
+			}
+			http.Redirect(w, r, "/compartilhado?turma="+class, 303)
+			return
+		}
 		if r.PostForm.Get("confirmar") != "" {
 			if u.ID == 0 || u.Role != "Responsável" {
 				http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)

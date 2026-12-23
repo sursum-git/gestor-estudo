@@ -133,16 +133,16 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 }
 
 type accountsView struct {
-	Users, Children       []row
-	Selected              map[string]bool
-	ID, Name, Role, Error string
-	Active                bool
+	Users, Children, Classes  []row
+	Selected, SelectedClasses map[string]bool
+	ID, Name, Role, Error     string
+	Active                    bool
 }
 
 var validName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,39}$`)
 
 func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
-	v := accountsView{ID: r.URL.Query().Get("id"), Active: true, Selected: map[string]bool{}}
+	v := accountsView{ID: r.URL.Query().Get("id"), Active: true, Selected: map[string]bool{}, SelectedClasses: map[string]bool{}}
 	var err error
 	if v.ID != "" {
 		err = a.db.QueryRow("SELECT login,perfil,ativo FROM usuarios WHERE id=?", v.ID).Scan(&v.Name, &v.Role, &v.Active)
@@ -162,14 +162,26 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
 		for _, l := range links {
 			v.Selected[l.ID] = true
 		}
+		links, err = a.list("SELECT turma FROM turma_professor WHERE usuario=?", v.ID)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		for _, l := range links {
+			v.SelectedClasses[l.ID] = true
+		}
 	}
 	if r.Method == "POST" {
 		v.Name = strings.ToLower(strings.TrimSpace(r.PostForm.Get("usuario")))
 		v.Role = r.PostForm.Get("perfil")
 		v.Active = r.PostForm.Has("ativo")
 		v.Selected = map[string]bool{}
+		v.SelectedClasses = map[string]bool{}
 		for _, id := range r.PostForm["filho"] {
 			v.Selected[id] = true
+		}
+		for _, id := range r.PostForm["turma"] {
+			v.SelectedClasses[id] = true
 		}
 		pw := r.PostForm.Get("senha")
 		switch {
@@ -177,8 +189,10 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
 			v.Error = "Use de 3 a 40 letras sem acentos, números, pontos, hífens ou sublinhados. O nome admin é reservado."
 		case v.Role != "Responsável" && v.Role != "Professor particular":
 			v.Error = "Escolha o perfil."
-		case v.Active && len(v.Selected) == 0:
+		case v.Active && v.Role == "Responsável" && len(v.Selected) == 0:
 			v.Error = "Selecione pelo menos um filho para ativar o acesso."
+		case v.Active && v.Role == "Professor particular" && len(v.Selected) == 0 && len(v.SelectedClasses) == 0:
+			v.Error = "Selecione pelo menos um filho ou uma turma para ativar o acesso."
 		case (v.ID == "" || pw != "") && len([]rune(pw)) < 12:
 			v.Error = "Use uma senha com pelo menos 12 caracteres."
 		default:
@@ -196,6 +210,12 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	v.Children, err = a.list(refs["filho"])
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	v.Classes, err = a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
+ FROM turmas t JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`)
 	if err != nil {
 		fail(w, err)
 		return
@@ -240,9 +260,19 @@ func (a *app) saveAccount(v accountsView, pw string) error {
 			return err
 		}
 	}
+	if _, err = tx.Exec("DELETE FROM turma_professor WHERE usuario=?", id); err != nil {
+		return err
+	}
 	for child := range v.Selected {
 		if _, err = tx.Exec("INSERT INTO acessos(usuario,filho) VALUES(?,?)", id, child); err != nil {
 			return err
+		}
+	}
+	if v.Role == "Professor particular" {
+		for class := range v.SelectedClasses {
+			if _, err = tx.Exec("INSERT INTO turma_professor(usuario,turma) VALUES(?,?)", id, class); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()

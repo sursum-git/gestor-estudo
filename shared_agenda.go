@@ -29,6 +29,10 @@ CREATE TABLE IF NOT EXISTS agenda_turma_copias(
  matricula INTEGER NOT NULL REFERENCES matriculas(id) ON DELETE CASCADE,
  agenda INTEGER NOT NULL REFERENCES agenda(id) ON DELETE CASCADE,
  PRIMARY KEY(item,matricula));
+CREATE TABLE IF NOT EXISTS turma_professor(
+ usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+ turma INTEGER NOT NULL REFERENCES turmas(id) ON DELETE CASCADE,
+ PRIMARY KEY(usuario,turma));
 `
 
 func migrateSharedAgenda(db *sql.DB) error {
@@ -104,6 +108,11 @@ func (a *app) sharedClasses(u identity) ([]row, error) {
 	if u.ID == 0 {
 		return a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
  FROM turmas t JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`)
+	}
+	if u.Role == "Professor particular" {
+		return a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
+ FROM turma_professor x JOIN turmas t ON t.id=x.turma JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
+ JOIN usuarios u ON u.id=x.usuario WHERE u.id=? AND u.versao=? AND u.ativo=1 ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`, u.ID, u.Version)
 	}
 	if u.Role != "Responsável" {
 		return nil, nil
@@ -185,7 +194,7 @@ func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
 			return
 		}
-		if u.ID != 0 && u.Role != "Responsável" {
+		if u.ID != 0 && u.Role != "Responsável" && u.Role != "Professor particular" {
 			http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
 			return
 		}

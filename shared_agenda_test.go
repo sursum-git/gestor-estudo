@@ -264,3 +264,51 @@ func TestResponsavelConfirmaItemDaSuaTurmaUmaVez(t *testing.T) {
 		t.Fatalf("confirmações: %d %v", count, err)
 	}
 }
+
+func TestProfessoraPublicaSomenteNasTurmasVinculadas(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-02-01','2026-12-01','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5º ano','A'),(1,1,'5º ano','B');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.routes()
+	call := func(c *http.Cookie, path, data string) *httptest.ResponseRecorder {
+		t.Helper()
+		method := http.MethodGet
+		if data != "" {
+			method = http.MethodPost
+		}
+		r := httptest.NewRequest(method, path, strings.NewReader(data))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	login := func(user, password string) *http.Cookie {
+		w := call(nil, "/login", "usuario="+url.QueryEscape(user)+"&senha="+url.QueryEscape(password))
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("login %s: %d %s", user, w.Code, w.Body.String())
+		}
+		return w.Result().Cookies()[0]
+	}
+	admin := login("admin", "teste-administrador")
+	if w := call(admin, "/usuarios", "usuario=professora&senha=teste-professora&perfil=Professor+particular&ativo=on&turma=1"); w.Code != http.StatusSeeOther {
+		t.Fatalf("conta da professora: %d %s", w.Code, w.Body.String())
+	}
+	teacher := login("professora", "teste-professora")
+	if w := call(teacher, "/compartilhado?turma=1", "tipo=Recado&titulo=Uniforme&data=2026-03-10"); w.Code != http.StatusSeeOther {
+		t.Fatalf("publicação na turma vinculada: %d %s", w.Code, w.Body.String())
+	}
+	if w := call(teacher, "/compartilhado?turma=2", "tipo=Recado&titulo=Outro&data=2026-03-10"); w.Code != http.StatusNotFound {
+		t.Fatalf("publicação fora da turma: %d %s", w.Code, w.Body.String())
+	}
+}

@@ -16,6 +16,9 @@
 <fieldset><legend>Filhos autorizados</legend>
 {{range .Children}}<label class="check"><input type="checkbox" name="filho" value="{{.ID}}" {{if index $.Selected .ID}}checked{{end}}> {{index .Cells 0}} · #{{.ID}}</label>
 {{else}}<a href="/filhos?novo">Cadastre um filho para liberar o acesso →</a>{{end}}</fieldset>
+<fieldset><legend>Turmas da professora</legend>
+{{range .Classes}}<label class="check"><input type="checkbox" name="turma" value="{{.ID}}" {{if index $.SelectedClasses .ID}}checked{{end}}> {{index .Cells 0}}</label>
+{{else}}<p>Cadastre uma matrícula com turma para liberar a publicação oficial.</p>{{end}}</fieldset>
 {{if .ID}}<p>Ao salvar, essa pessoa precisará entrar novamente. Desmarque “Acesso ativo” para bloquear a conta.</p>{{end}}
 <footer><button>Salvar usuário</button><a href="/usuarios">Cancelar</a></footer>
 </form>

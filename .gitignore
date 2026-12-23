@@ -1,4 +1,5 @@
 /gestor-estudo
+/.worktrees/
 /data/
 *.db*
 *.sqlite*

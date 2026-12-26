@@ -37,14 +37,14 @@ var agenda = section{
 		choice("estado", "Situação", itemStates...), f("detalhes", "Conteúdo, páginas ou instruções", "textarea"),
 	},
 	Query: `SELECT i.id,i.titulo,i.tipo,i.estado,coalesce(strftime('%d/%m/%Y',i.data),''),i.hora,
- v.descricao,coalesce(t.nome,''),i.detalhes,d.id,strftime('%d/%m/%Y',d.data)
+ v.descricao,coalesce(t.nome,''),i.detalhes,d.id,strftime('%d/%m/%Y',d.data),coalesce((SELECT CAST(ct.comunicado AS TEXT) FROM comunicado_tarefas ct WHERE ct.agenda=i.id LIMIT 1),'')
  FROM agenda i JOIN dias d ON d.id=i.dia_id JOIN vinculos v ON v.id=i.matricula LEFT JOIN materias t ON t.id=i.materia
  WHERE (?='' OR i.dia_id=?) AND (?='' OR i.matricula=?) AND (?='' OR i.tipo=?) AND (?='' OR i.estado=?)
  ORDER BY i.estado IN ('Concluído','Ciente','Cancelado'),coalesce(nullif(i.data,''),d.data),i.hora='',i.hora,i.id`,
 }
 
 type agendaItem struct {
-	ID, Title, Kind, State, Date, Time, Enrollment, Subject, Details, DayID, DayDate string
+	ID, Title, Kind, State, Date, Time, Enrollment, Subject, Details, DayID, DayDate, NoticeID string
 }
 type agendaList struct {
 	Items         []agendaItem
@@ -67,7 +67,7 @@ func (a *app) loadAgenda(v *view, q url.Values) error {
 	defer rows.Close()
 	for rows.Next() {
 		var i agendaItem
-		if err := rows.Scan(&i.ID, &i.Title, &i.Kind, &i.State, &i.Date, &i.Time, &i.Enrollment, &i.Subject, &i.Details, &i.DayID, &i.DayDate); err != nil {
+		if err := rows.Scan(&i.ID, &i.Title, &i.Kind, &i.State, &i.Date, &i.Time, &i.Enrollment, &i.Subject, &i.Details, &i.DayID, &i.DayDate, &i.NoticeID); err != nil {
 			return err
 		}
 		list.Items = append(list.Items, i)

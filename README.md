@@ -52,6 +52,10 @@ Em **Adicionar item**, consulte as fotos do dia e escolha a matéria, se necess�
 
 A agenda mostra primeiro os itens pendentes ou em andamento, por data. Use o lápis para atualizar a situação. Marque um recado como **Ciente** ou uma tarefa como **Concluído**. Filtre por matrícula, tipo ou situação. Os lembretes ficam na agenda, sem envio de notificações.
 
+## Comunicados
+
+Em **Comunicados**, registre a data de recebimento, o texto e o público: a turma ou a escola da matrícula escolhida. Os comunicados são distintos dos recados individuais. No detalhe, o autor ou administrador pode anexar imagens JPEG ou PNG e registrar atualizações, preservando os textos anteriores no histórico. O responsável pode criar tarefas vinculadas ao comunicado para seus próprios filhos; os detalhes mostram somente as tarefas que ele está autorizado a consultar. As imagens e os comunicados respeitam o mesmo público escolhido.
+
 ## Agenda compartilhada da turma
 
 Responsáveis que tenham filhos em matrículas ativas da mesma escola, ano letivo, série e turma podem compartilhar deveres, provas, materiais e recados. O campo **Turma** da matrícula cria ou reutiliza esse grupo automaticamente.

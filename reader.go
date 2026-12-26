@@ -28,14 +28,14 @@ type readerView struct {
 
 func readerPanels(parent bool) []panel {
 	agendaSQL := `SELECT i.id,i.titulo,i.tipo,i.estado,v.descricao,coalesce(t.nome,''),
- strftime('%d/%m/%Y',d.data),coalesce(strftime('%d/%m/%Y',i.data),''),i.hora,i.detalhes
+ strftime('%d/%m/%Y',d.data),coalesce(strftime('%d/%m/%Y',i.data),''),i.hora,i.detalhes,coalesce((SELECT CAST(ct.comunicado AS TEXT) FROM comunicado_tarefas ct WHERE ct.agenda=i.id LIMIT 1),'')
  FROM vinc m JOIN agenda i ON i.matricula=m.id JOIN dias d ON d.id=i.dia_id
  JOIN vinculos v ON v.id=m.id LEFT JOIN materias t ON t.id=i.materia`
 	if !parent {
 		agendaSQL += ` WHERE i.tipo IN ('Estudo ou revisão','Lição de casa','Entrega de trabalho','Prova ou avaliação','Apresentação','Material a levar')`
 	}
 	panels := []panel{
-		{Key: "agenda", Title: "Agenda", Labels: []string{"Título", "Tipo", "Situação", "Matrícula", "Matéria", "Dia escolar", "Prazo ou compromisso", "Horário", "Detalhes"}, SQL: agendaSQL + ` ORDER BY i.estado IN ('Concluído','Cancelado','Ciente'),coalesce(nullif(i.data,''),d.data),i.hora`},
+		{Key: "agenda", Title: "Agenda", Labels: []string{"Título", "Tipo", "Situação", "Matrícula", "Matéria", "Dia escolar", "Prazo ou compromisso", "Horário", "Detalhes", "Comunicado"}, SQL: agendaSQL + ` ORDER BY i.estado IN ('Concluído','Cancelado','Ciente'),coalesce(nullif(i.data,''),d.data),i.hora`},
 		{Key: "aulas", Title: "Grade semanal", Labels: []string{"Dia", "Matéria", "Início", "Fim", "Matrícula"}, SQL: `SELECT a.id,a.dia,t.nome,a.inicio,a.fim,v.descricao FROM vinc m JOIN materias t ON t.matricula=m.id JOIN aulas a ON a.materia=t.id JOIN vinculos v ON v.id=m.id ORDER BY CASE a.dia WHEN 'Segunda-feira' THEN 1 WHEN 'Terça-feira' THEN 2 WHEN 'Quarta-feira' THEN 3 WHEN 'Quinta-feira' THEN 4 WHEN 'Sexta-feira' THEN 5 WHEN 'Sábado' THEN 6 ELSE 7 END,a.inicio`},
 		{Key: "materias", Title: "Matérias", Labels: []string{"Matéria", "Matrícula", "Professor(a)"}, SQL: `SELECT t.id,t.nome,v.descricao,coalesce(p.nome,'') FROM vinc m JOIN materias t ON t.matricula=m.id JOIN vinculos v ON v.id=m.id LEFT JOIN professores p ON p.id=t.professor ORDER BY t.nome`},
 	}

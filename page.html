@@ -26,7 +26,7 @@
 <aside>{{template "brand"}}
 <nav><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
 <small>Cadastros</small>
-{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
+{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
 <form method="post" action="/sair"><span>Administrador</span><button class="exit">Sair ↗</button></form></aside>
 <main>
 {{if .Accounts}}{{template "accounts" .Accounts}}{{else}}
@@ -141,6 +141,7 @@
 {{if .Subject}}<p class="subject">{{.Subject}}</p>{{end}}{{if not $.Day.ID}}<p>{{.Enrollment}}</p><a href="/dias?abrir={{.DayID}}">Dia escolar · {{.DayDate}}</a>{{end}}
 {{if eq .Kind "Foto da agenda"}}<a href="/foto?id={{.ID}}" target="_blank" rel="noopener"><img class="snapshot" loading="lazy" src="/foto?id={{.ID}}" alt="{{.Title}}">Ampliar foto ↗</a>{{end}}
 {{if .Details}}<p class="details">{{.Details}}</p>{{end}}</div>
+{{if .NoticeID}}<a href="/comunicados?id={{.NoticeID}}">Ver comunicado de origem</a>{{end}}
 <strong data-state="{{.State}}">{{.State}}</strong>
 <a class="edit" href="/agenda?id={{.ID}}" aria-label="Editar item — {{.Title}}" title="Editar item"><svg aria-hidden="true"><use href="#editar"/></svg></a>
 </article>

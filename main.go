@@ -72,6 +72,10 @@ func openApp(path, password string) (*app, error) {
 		db.Close()
 		return nil, err
 	}
+	if _, err = db.Exec(comunicadosSchema); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &app{db: db, password: sha256.Sum256([]byte(password)), sessions: map[string]session{}, limits: map[int]throttle{}}, nil
 }
 
@@ -108,7 +112,7 @@ func (a *app) routes() http.Handler {
 			w.Write([]byte(css))
 			return
 		}
-		if r.Method == "POST" && r.URL.Path != "/foto" {
+		if r.Method == "POST" && r.URL.Path != "/foto" && r.URL.Path != "/comunicado-imagem" {
 			r.Body = http.MaxBytesReader(w, r.Body, 32768)
 			if r.ParseForm() != nil {
 				http.Error(w, "Formulário inválido", 400)
@@ -135,6 +139,10 @@ func (a *app) routes() http.Handler {
 		}
 		if r.URL.Path == "/compartilhado" {
 			a.sharedAgenda(w, r, user)
+			return
+		}
+		if r.URL.Path == "/comunicados" || r.URL.Path == "/comunicado-imagem" {
+			a.notices(w, r, user)
 			return
 		}
 		if user.ID != 0 {

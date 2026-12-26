@@ -25,14 +25,14 @@
 {{end}}
 
 {{define "reader"}}
-<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
+<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a></nav>
 <form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
 <main><header><div><small>{{.User.Role}} · Somente consulta</small><h1>{{.Current.Title}}</h1></div></header>
 {{if .Children}}
 <div class="children">{{range .Children}}<a href="/{{$.Current.Key}}?filho={{.ID}}" {{if eq $.Child .ID}}aria-current="true"{{end}}>{{index .Cells 0}} · #{{.ID}}</a>{{end}}</div>
 {{range .Current.Rows}}
 <article class="box journal"><h2>{{index .Cells 0}}</h2>
-{{range $i,$value:=.Cells}}{{if and $i $value}}<p class="notes"><span>{{index $.Current.Labels $i}}</span> · {{$value}}</p>{{end}}{{end}}
+{{range $i,$value:=.Cells}}{{if and $i $value}}{{if and (eq $.Current.Key "agenda") (eq $i 9)}}<p><a href="/comunicados?id={{$value}}">Ver comunicado de origem</a></p>{{else}}<p class="notes"><span>{{index $.Current.Labels $i}}</span> · {{$value}}</p>{{end}}{{end}}{{end}}
 {{if and (eq $.Current.Key "agenda") (eq (index .Cells 1) "Foto da agenda")}}<a href="/foto?id={{.ID}}" target="_blank" rel="noopener"><img class="snapshot" loading="lazy" src="/foto?id={{.ID}}" alt="{{index .Cells 0}}">Ampliar foto ↗</a>{{end}}
 </article>{{else}}<section class="box empty">Nenhum registro para este filho.</section>{{end}}
 {{else}}<section class="box empty">Nenhum filho vinculado à sua conta.</section>{{end}}</main>

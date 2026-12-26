@@ -58,6 +58,8 @@ Responsáveis que tenham filhos em matrículas ativas da mesma escola, ano letiv
 
 Em **Agenda compartilhada**, publique somente informações comuns da sala. Cada responsável pode confirmar um item e copiá-lo para o dia escolar do próprio filho. A cópia mantém a disciplina quando houver uma matéria com o mesmo nome naquela matrícula. Frequência, fotos, observações e demais dados individuais nunca são compartilhados.
 
+O administrador pode vincular uma conta de professor particular às turmas em **Usuários**. O professor publica nas turmas vinculadas, com identificação da origem. Responsáveis podem sinalizar divergências, e o administrador pode resolvê-las. O autor ou administrador pode editar o item; cópias já feitas não são alteradas. Os demais responsáveis ativos da turma recebem avisos internos para novos itens e alterações, visíveis na própria agenda compartilhada.
+
 ## Privacidade
 
 O banco em `data/gestor.db` fica no computador que executa o serviço, sem criptografia própria. Proteja o disco e as cópias de segurança. Para fazer backup, pare a aplicação e copie a pasta data inteira. Para restaurar, use a cópia com o serviço parado. Nunca publique senhas, bancos, fotos ou dados reais de crianças em commits, Issues ou anexos.

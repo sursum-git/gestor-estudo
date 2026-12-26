@@ -16,13 +16,16 @@
 <fieldset><legend>Filhos autorizados</legend>
 {{range .Children}}<label class="check"><input type="checkbox" name="filho" value="{{.ID}}" {{if index $.Selected .ID}}checked{{end}}> {{index .Cells 0}} · #{{.ID}}</label>
 {{else}}<a href="/filhos?novo">Cadastre um filho para liberar o acesso →</a>{{end}}</fieldset>
+<fieldset><legend>Turmas da professora</legend>
+{{range .Classes}}<label class="check"><input type="checkbox" name="turma" value="{{.ID}}" {{if index $.SelectedClasses .ID}}checked{{end}}> {{index .Cells 0}}</label>
+{{else}}<p>Cadastre uma matrícula com turma para liberar a publicação oficial.</p>{{end}}</fieldset>
 {{if .ID}}<p>Ao salvar, essa pessoa precisará entrar novamente. Desmarque “Acesso ativo” para bloquear a conta.</p>{{end}}
 <footer><button>Salvar usuário</button><a href="/usuarios">Cancelar</a></footer>
 </form>
 {{end}}
 
 {{define "reader"}}
-<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}{{if eq .User.Role "Responsável"}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a>{{end}}</nav>
+<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
 <form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
 <main><header><div><small>{{.User.Role}} · Somente consulta</small><h1>{{.Current.Title}}</h1></div></header>
 {{if .Children}}

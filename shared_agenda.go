@@ -419,6 +419,13 @@ func (a *app) copySharedItem(u identity, class string, item, enrollment int64) e
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
+	if err == sql.ErrNoRows && subject != "" {
+		if details != "" {
+			details = "Disciplina: " + subject + "\n" + details
+		} else {
+			details = "Disciplina: " + subject
+		}
+	}
 	state := "Pendente"
 	if kind == "Recado" || kind == "Autorização ou documento" {
 		state = "Ciente"

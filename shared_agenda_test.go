@@ -211,6 +211,30 @@ func TestResponsavelCopiaItemDaTurmaParaODiaDoFilho(t *testing.T) {
 	}
 }
 
+func TestCopiaPreservaDisciplinaNaoCadastrada(t *testing.T) {
+	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.db.Close()
+	_, err = a.db.Exec(`INSERT INTO filhos(nome) VALUES('Beto'); INSERT INTO escolas(nome,estado) VALUES('Escola','Ativa');
+ INSERT INTO anos(ano,inicio,fim,estado) VALUES('2026','2026-01-01','2026-12-31','Em andamento');
+ INSERT INTO turmas(escola,letivo,nivel,nome) VALUES(1,1,'5 ano','A');
+ INSERT INTO matriculas(filho,escola,letivo,nivel,turma,turma_id,inicio,estado) VALUES(1,1,1,'5 ano','A',1,'2026-01-01','Ativa');
+ INSERT INTO usuarios(login,perfil,salt,senha,ativo) VALUES('pai','Responsável','sal',x'00',1); INSERT INTO acessos(usuario,filho) VALUES(1,1);
+ INSERT INTO agenda_turma(turma,autor,tipo,titulo,disciplina,detalhes,data,hora) VALUES(1,0,'Lição de casa','Leitura','Português','Ler capítulo','2026-05-12','');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.copySharedItem(identity{ID: 1, Version: 1, Role: "Responsável"}, "1", 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	var details string
+	if err = a.db.QueryRow("SELECT detalhes FROM agenda").Scan(&details); err != nil || !strings.Contains(details, "Português") || !strings.Contains(details, "Ler capítulo") {
+		t.Fatalf("disciplina perdida: %q %v", details, err)
+	}
+}
+
 func TestResponsavelConfirmaItemDaSuaTurmaUmaVez(t *testing.T) {
 	a, err := openApp(t.TempDir()+"/db", "teste-administrador")
 	if err != nil {

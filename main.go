@@ -1,9 +1,8 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
+
 	"database/sql"
 	_ "embed"
 	"html/template"
@@ -22,13 +21,16 @@ var markup string
 //go:embed style.css
 var css string
 
+//go:embed agenda.js
+var agendaJS []byte
+
 type app struct {
-	db       *sql.DB
-	password [32]byte
-	mu       sync.Mutex
-	sessions map[string]time.Time
-	failures int
-	retry    time.Time
+	scheduleMu sync.Mutex
+	db         *sql.DB
+	password   [32]byte
+	mu         sync.Mutex
+	sessions   map[string]session
+	limits     map[int]throttle
 }
 
 func main() {
@@ -49,7 +51,7 @@ func main() {
 		addr = "127.0.0.1:3000"
 	}
 	log.Print("Gestor de Estudos em ", addr)
-	server := http.Server{Addr: addr, Handler: a.routes(), ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second}
+	server := http.Server{Addr: addr, Handler: a.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 120 * time.Second, WriteTimeout: 150 * time.Second, IdleTimeout: 60 * time.Second}
 	log.Fatal(server.ListenAndServe())
 }
 func openApp(path, password string) (*app, error) {
@@ -58,14 +60,21 @@ func openApp(path, password string) (*app, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if _, err = db.Exec(schema); err != nil {
+	if _, err = db.Exec(schema + accessSchema); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &app{db: db, password: sha256.Sum256([]byte(password)), sessions: map[string]time.Time{}}, nil
+	if err = migrateDays(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &app{db: db, password: sha256.Sum256([]byte(password)), sessions: map[string]session{}, limits: map[int]throttle{}}, nil
 }
 
-var page = template.Must(template.New("page").Parse(markup))
+//go:embed access.html
+var accessMarkup string
+
+var page = template.Must(template.New("page").Parse(markup + accessMarkup))
 
 func render(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -82,12 +91,17 @@ func (a *app) routes() http.Handler {
 			http.Error(w, "Método inválido", 405)
 			return
 		}
+		if r.URL.Path == "/agenda.js" {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Write(agendaJS)
+			return
+		}
 		if r.URL.Path == "/style.css" {
 			w.Header().Set("Content-Type", "text/css")
 			w.Write([]byte(css))
 			return
 		}
-		if r.Method == "POST" {
+		if r.Method == "POST" && r.URL.Path != "/foto" {
 			r.Body = http.MaxBytesReader(w, r.Body, 32768)
 			if r.ParseForm() != nil {
 				http.Error(w, "Formulário inválido", 400)
@@ -98,59 +112,32 @@ func (a *app) routes() http.Handler {
 			a.login(w, r)
 			return
 		}
-		cookie, _ := r.Cookie("sessao")
-		if cookie == nil || !a.valid(cookie.Value) {
+		user, ok := a.current(r)
+		if !ok {
 			http.Redirect(w, r, "/login", 303)
 			return
 		}
 		if r.URL.Path == "/sair" && r.Method == "POST" {
 			a.mu.Lock()
+			cookie, _ := r.Cookie("sessao")
 			delete(a.sessions, cookie.Value)
 			a.mu.Unlock()
 			http.SetCookie(w, &http.Cookie{Name: "sessao", Path: "/", MaxAge: -1, HttpOnly: true})
 			http.Redirect(w, r, "/login", 303)
 			return
 		}
-		a.manage(w, r)
-	}))
-}
-func (a *app) valid(id string) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return time.Now().Before(a.sessions[id])
-}
-func (a *app) login(w http.ResponseWriter, r *http.Request) {
-	msg := ""
-	if r.Method == "POST" {
-		a.mu.Lock()
-		now := time.Now()
-		hash := sha256.Sum256([]byte(r.PostForm.Get("senha")))
-		switch {
-		case now.Before(a.retry):
-			msg = "Aguarde um minuto antes de tentar novamente."
-		case subtle.ConstantTimeCompare(hash[:], a.password[:]) != 1:
-			msg = "Senha incorreta."
-			a.failures++
-			if a.failures >= 5 {
-				a.retry = now.Add(time.Minute)
-				a.failures = 0
-			}
-		default:
-			a.failures = 0
-			for key, end := range a.sessions {
-				if now.After(end) {
-					delete(a.sessions, key)
-				}
-			}
-			id := rand.Text()
-			a.sessions[id] = now.Add(12 * time.Hour)
-			http.SetCookie(w, &http.Cookie{Name: "sessao", Value: id, Path: "/", HttpOnly: true, Secure: r.TLS != nil || os.Getenv("GESTOR_HTTPS") == "1", SameSite: http.SameSiteStrictMode})
-		}
-		a.mu.Unlock()
-		if msg == "" {
-			http.Redirect(w, r, "/", 303)
+		if user.ID != 0 {
+			a.reader(w, r, user)
 			return
 		}
-	}
-	render(w, map[string]any{"Login": true, "Error": msg, "Title": "Acesso do responsável"})
+		if r.URL.Path == "/usuarios" {
+			a.accounts(w, r)
+			return
+		}
+		if r.URL.Path == "/foto" {
+			a.photos(w, r)
+			return
+		}
+		a.manage(w, r)
+	}))
 }

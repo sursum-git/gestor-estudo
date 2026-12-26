@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"net/mail"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -38,7 +40,7 @@ var children = section{"filhos", "Filhos", "Cadastrar filho", "Editar filho", "D
 	[]string{"Nome", "Nascimento", "Matrículas"},
 	"SELECT id,nome,coalesce(strftime('%d/%m/%Y',nascimento),''),(SELECT count(*) FROM matriculas WHERE filho=filhos.id) FROM filhos ORDER BY nome COLLATE NOCASE"}
 var schools = section{"escolas", "Escolas", "Cadastrar escola", "Editar escola", "Instituições de ensino, cursos e contatos.",
-	[]field{f("nome", "Nome da instituição", "text*"), f("tipo", "Tipo de ensino", "text"), f("telefone", "Telefone", "tel"), f("email", "E-mail", "email"), f("endereco", "Endereço", "text"), f("site", "Site", "url"), f("coordenacao", "Coordenação", "text"), choice("estado", "Situação", "Ativa", "Inativa"), f("notas", "Observações", "textarea")},
+	[]field{f("nome", "Nome da instituição", "text*"), {Key: "tipo", Label: "Tipo de ensino", Kind: "select", Options: []string{"Educação infantil", "Ensino fundamental", "Ensino médio", "Educação básica", "Ensino técnico", "Ensino superior", "Idiomas", "Curso livre", "Outro"}}, f("telefone", "Telefone", "tel"), f("email", "E-mail", "email"), f("endereco", "Endereço", "text"), f("site", "Site", "url"), f("coordenacao", "Coordenação", "text"), choice("estado", "Situação", "Ativa", "Inativa"), f("notas", "Observações", "textarea")},
 	[]string{"Escola", "Tipo", "Telefone", "Situação"}, "SELECT id,nome,tipo,telefone,estado FROM escolas ORDER BY nome COLLATE NOCASE"}
 
 type row struct {
@@ -46,6 +48,11 @@ type row struct {
 	Cells []string
 }
 type view struct {
+	Reader                *readerView
+	Accounts              *accountsView
+	Day                   schoolDay
+	Days                  []schoolDay
+	Agenda                agendaList
 	Login, Form, Deleting bool
 	Title, Error, ID      string
 	Section               section
@@ -54,10 +61,12 @@ type view struct {
 	Options               map[string][]row
 	Rows                  []row
 	Counts                map[string]int
+	Week                  []dayPlan
+	Filter                string
 }
 
-func (a *app) list(query string) ([]row, error) {
-	rs, err := a.db.Query(query)
+func (a *app) list(query string, args ...any) ([]row, error) {
+	rs, err := a.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +128,38 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	v.Title = s.Title
 	q := r.URL.Query()
 	if !q.Has("id") && !q.Has("novo") && r.Method == "GET" {
+		if s.Key == "dias" {
+			err := a.loadDays(&v, q)
+			if err == sql.ErrNoRows {
+				http.NotFound(w, r)
+				return
+			}
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			if q.Get("erro") == "fotos" {
+				v.Error = "Nenhuma foto foi salva. Verifique o formato, a quantidade e o tamanho dos arquivos."
+			}
+			render(w, v)
+			return
+		}
+		if s.Key == "agenda" {
+			if err := a.loadAgenda(&v, q); err != nil {
+				fail(w, err)
+				return
+			}
+			render(w, v)
+			return
+		}
+		if s.Key == "aulas" {
+			if err := a.week(&v, q.Get("matricula")); err != nil {
+				fail(w, err)
+				return
+			}
+			render(w, v)
+			return
+		}
 		rows, err := a.list(s.Query)
 		if err != nil {
 			fail(w, err)
@@ -130,6 +171,18 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	v.Form = true
 	v.Title = s.New
+	if s.Key == "dias" {
+		v.Values["matricula"] = q.Get("matricula")
+		v.Values["data"] = q.Get("data")
+	}
+	if s.Key == "agenda" {
+		v.Values["dia_id"] = q.Get("dia")
+	}
+	if s.Key == "aulas" {
+		v.Values["dia"] = q.Get("dia")
+		v.Values["materia"] = q.Get("materia")
+		v.Filter = q.Get("matricula")
+	}
 	keys := []string{}
 	for _, field := range s.Fields {
 		keys = append(keys, field.Key)
@@ -137,7 +190,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	if q.Has("id") {
 		v.ID = q.Get("id")
 		v.Title = s.Edit
-		data := make([]string, len(keys))
+		data := make([]sql.NullString, len(keys))
 		ptr := make([]any, len(keys))
 		for i := range data {
 			ptr[i] = &data[i]
@@ -152,7 +205,25 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for i, key := range keys {
-			v.Values[key] = data[i]
+			v.Values[key] = data[i].String
+		}
+		if s.Key == "agenda" && v.Values["tipo"] == "Foto da agenda" {
+			s.Fields = slices.Clone(s.Fields)
+			for i, field := range s.Fields {
+				if field.Key == "tipo" {
+					s.Fields[i].Options = []string{"Foto da agenda"}
+				}
+			}
+			v.Section = s
+		}
+		// Preserve valores de texto livre apenas na edição do próprio registro.
+		for i, field := range s.Fields {
+			value := v.Values[field.Key]
+			if field.Kind == "select" && !field.Required && value != "" && !slices.Contains(field.Options, value) {
+				s.Fields = slices.Clone(s.Fields)
+				s.Fields[i].Options = append(slices.Clip(field.Options), value)
+				v.Section = s
+			}
 		}
 		v.Deleting = q.Has("excluir")
 		if v.Deleting {
@@ -173,7 +244,24 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 			}
 			v.Error = validate(s, v.Values)
 			if v.Error == "" {
-				err = a.save(s, keys, v)
+				if s.Key == "aulas" || s.Key == "materias" {
+					a.scheduleMu.Lock()
+					defer a.scheduleMu.Unlock()
+					v.Error, err = a.checkSchedule(s.Key, v)
+				}
+				if s.Key == "agenda" {
+					var enrollment string
+					err = a.db.QueryRow("SELECT matricula FROM dias WHERE id=?", v.Values["dia_id"]).Scan(&enrollment)
+					if err == sql.ErrNoRows {
+						v.Error = "Escolha um dia escolar válido."
+						err = nil
+					}
+					v.Values["matricula"] = enrollment
+					keys = append(keys, "matricula")
+				}
+				if err == nil && v.Error == "" {
+					err = a.save(s, keys, &v)
+				}
 			}
 		}
 		if err != nil {
@@ -183,18 +271,51 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			v.Error = "Confira os dados. Já existe um registro igual ou há um vínculo inválido."
+			if s.Key == "dias" && !v.Deleting {
+				v.Error = "Já existe um dia para esta matrícula e data. Verifique também se há itens vinculados antes de trocar a matrícula."
+			}
+			if s.Key == "agenda" && !v.Deleting {
+				v.Error = "Confira a matrícula e escolha uma matéria que pertença a ela."
+			}
 			if v.Deleting {
-				v.Error = "Este cadastro tem matrículas vinculadas e deve ser preservado."
+				v.Error = "Este cadastro tem registros vinculados e deve ser preservado."
 			}
 		}
 		if v.Error == "" {
-			http.Redirect(w, r, "/"+s.Key, 303)
+			target := "/" + s.Key
+			if s.Key == "agenda" {
+				target = "/dias?abrir=" + url.QueryEscape(v.Values["dia_id"])
+			}
+			if s.Key == "dias" && !v.Deleting {
+				target = "/dias?abrir=" + url.QueryEscape(v.ID)
+			}
+			if v.Filter != "" {
+				target += "?matricula=" + url.QueryEscape(v.Filter)
+			}
+			http.Redirect(w, r, target, 303)
 			return
 		}
 	}
+	if s.Key == "agenda" && v.Values["dia_id"] != "" {
+		photos, err := a.list("SELECT id,titulo FROM agenda WHERE dia_id=? AND foto IS NOT NULL ORDER BY id", v.Values["dia_id"])
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		v.Options["fotos"] = photos
+	}
 	for _, field := range s.Fields {
 		if field.Kind == "ref" {
-			rows, err := a.list(refs[field.Key])
+			query := refs[field.Key]
+			var args []any
+			if field.Key == "materia" && s.Key == "agenda" {
+				query = "SELECT t.id,t.nome || ' — ' || v.descricao,t.matricula FROM materias t JOIN vinculos v ON v.id=t.matricula ORDER BY t.nome"
+			}
+			if field.Key == "materia" && v.Filter != "" {
+				query = "SELECT t.id,t.nome || ' — ' || v.descricao FROM materias t JOIN vinculos v ON v.id=t.matricula WHERE v.id=? ORDER BY t.nome"
+				args = append(args, v.Filter)
+			}
+			rows, err := a.list(query, args...)
 			if err != nil {
 				fail(w, err)
 				return
@@ -206,11 +327,15 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 }
 
 // Identificadores SQL vêm exclusivamente das definições de seção.
-func (a *app) save(s section, keys []string, v view) error {
+func (a *app) save(s section, keys []string, v *view) error {
 	var args []any
 	var assignments []string
-	for _, key := range keys {
-		args = append(args, v.Values[key])
+	for i, key := range keys {
+		if i < len(s.Fields) && s.Fields[i].Kind == "ref" && v.Values[key] == "" {
+			args = append(args, nil)
+		} else {
+			args = append(args, v.Values[key])
+		}
 		assignments = append(assignments, key+"=?")
 	}
 	query := "INSERT INTO " + s.Key + " (" + strings.Join(keys, ",") + ") VALUES (?" + strings.Repeat(",?", len(keys)-1) + ")"
@@ -218,7 +343,14 @@ func (a *app) save(s section, keys []string, v view) error {
 		query = "UPDATE " + s.Key + " SET " + strings.Join(assignments, ",") + " WHERE id=?"
 		args = append(args, v.ID)
 	}
-	_, err := a.db.Exec(query, args...)
+	result, err := a.db.Exec(query, args...)
+	if err == nil && v.ID == "" {
+		id, e := result.LastInsertId()
+		if e != nil {
+			return e
+		}
+		v.ID = strconv.FormatInt(id, 10)
+	}
 	return err
 }
 func validate(s section, m map[string]string) string {
@@ -229,6 +361,9 @@ func validate(s section, m map[string]string) string {
 		}
 		ok := val != "" && len(val) <= 4000
 		switch field.Kind {
+		case "time":
+			t, err := time.Parse("15:04", val)
+			ok = err == nil && t.Format("15:04") == val
 		case "date":
 			_, err := time.Parse(time.DateOnly, val)
 			ok = ok && err == nil
@@ -249,6 +384,12 @@ func validate(s section, m map[string]string) string {
 		if !ok {
 			return fmt.Sprintf("Confira o campo “%s”.", field.Label)
 		}
+	}
+	if s.Key == "aulas" {
+		if (m["inicio"] == "") != (m["fim"] == "") || (m["inicio"] != "" && m["inicio"] >= m["fim"]) {
+			return "Informe os dois horários, com término após o início, ou deixe ambos em branco."
+		}
+		return ""
 	}
 	if m["fim"] != "" && m["inicio"] > m["fim"] {
 		return "A data final deve ser igual ou posterior à inicial."

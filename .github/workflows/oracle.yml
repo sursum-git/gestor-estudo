@@ -1,0 +1,42 @@
+name: Gestor na Oracle
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: gestor-oracle
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./... && go vet ./...
+  deploy:
+    if: github.ref == 'refs/heads/main' && vars.OCI_DEPLOY == 'true'
+    needs: test
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Enviar código e atualizar o serviço
+        env:
+          SSH_KEY: ${{ secrets.OCI_SSH_KEY }}
+          SSH_HOST: ${{ secrets.OCI_HOST }}
+          HOST_KEY: ${{ secrets.OCI_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
+          printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
+          git archive HEAD -- '*.go' go.mod go.sum page.html access.html style.css agenda.js Dockerfile .dockerignore compose.yaml deploy/Caddyfile |
+            ssh -i "$RUNNER_TEMP/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" "ubuntu@$SSH_HOST" 'bash "$HOME/gestor/deploy.sh"'

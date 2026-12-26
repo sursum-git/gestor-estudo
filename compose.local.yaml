@@ -1,0 +1,14 @@
+name: gestor-estudo-local
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      GESTOR_ADDR: "0.0.0.0:3000"
+      GESTOR_SENHA: "${GESTOR_SENHA:?Defina GESTOR_SENHA no .env}"
+      GESTOR_HTTPS: "0"
+    ports:
+      - "127.0.0.1:${GESTOR_PORT:-3000}:3000"
+    volumes:
+      - ./data:/srv/data
+    user: "${GESTOR_UID:-1000}:${GESTOR_GID:-1000}"

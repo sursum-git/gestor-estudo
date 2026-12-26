@@ -1,0 +1,43 @@
+name: gestor
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      GESTOR_ADDR: "0.0.0.0:3000"
+      GESTOR_HTTPS: "1"
+      GESTOR_SENHA: "${GESTOR_SENHA:?Defina a senha do administrador}"
+    volumes:
+      - dados:/srv/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=96m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/bin/bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/3000; printf 'GET /login HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_HOST: "${SITE_HOST:?Defina o domínio do site}"
+      NO_PROXY: "app,localhost,127.0.0.1"
+      no_proxy: "app,localhost,127.0.0.1"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificados:/data
+      - config:/config
+volumes:
+  dados:
+  certificados:
+  config:

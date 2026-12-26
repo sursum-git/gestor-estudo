@@ -353,6 +353,19 @@ func TestModeracaoDaAgendaCompartilhada(t *testing.T) {
 	if w := call(mother, "editar=1&tipo=Recado&titulo=Uniforme+azul&data=2026-03-10"); w.Code != 303 {
 		t.Fatalf("edição: %d %s", w.Code, w.Body.String())
 	}
+	var received, self int
+	if err = a.db.QueryRow("SELECT count(*) FROM notificacoes WHERE usuario=2 AND turma=1 AND mensagem='Item alterado: Uniforme azul' AND lida=0").Scan(&received); err != nil || received != 1 {
+		t.Fatalf("notificação do outro responsável: %d %v", received, err)
+	}
+	if err = a.db.QueryRow("SELECT count(*) FROM notificacoes WHERE usuario=1").Scan(&self); err != nil || self != 0 {
+		t.Fatalf("notificação ao autor: %d %v", self, err)
+	}
+	if w := call(father, "ler=1"); w.Code != 303 {
+		t.Fatalf("marcar lida: %d", w.Code)
+	}
+	if err = a.db.QueryRow("SELECT count(*) FROM notificacoes WHERE usuario=2 AND lida=0").Scan(&received); err != nil || received != 0 {
+		t.Fatalf("notificação não foi marcada como lida: %d %v", received, err)
+	}
 	if w := call(father, "editar=1&tipo=Recado&titulo=Outro&data=2026-03-10"); w.Code != 403 {
 		t.Fatalf("edição de terceiro: %d %s", w.Code, w.Body.String())
 	}

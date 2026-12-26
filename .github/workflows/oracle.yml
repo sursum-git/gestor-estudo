@@ -38,5 +38,5 @@ jobs:
           umask 077
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/key"
           printf '%s\n' "$HOST_KEY" > "$RUNNER_TEMP/hosts"
-          git archive HEAD -- '*.go' go.mod go.sum page.html access.html style.css agenda.js Dockerfile .dockerignore compose.yaml deploy/Caddyfile |
+          git archive HEAD -- '*.go' go.mod go.sum page.html access.html shared.html style.css agenda.js Dockerfile .dockerignore compose.yaml deploy/Caddyfile |
             ssh -i "$RUNNER_TEMP/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$RUNNER_TEMP/hosts" "ubuntu@$SSH_HOST" 'bash "$HOME/gestor/deploy.sh"'

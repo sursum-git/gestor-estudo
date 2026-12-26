@@ -25,7 +25,7 @@
 {{end}}
 
 {{define "reader"}}
-<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}{{if eq .User.Role "Responsável"}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a>{{end}}</nav>
+<aside>{{template "brand"}}<nav>{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
 <form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
 <main><header><div><small>{{.User.Role}} · Somente consulta</small><h1>{{.Current.Title}}</h1></div></header>
 {{if .Children}}

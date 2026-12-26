@@ -1,0 +1,13 @@
+{{define "shared"}}
+<aside>{{template "brand"}}<nav><a href="/compartilhado" aria-current="page"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
+<form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
+<main><header><div><small>Compartilhada somente com responsáveis da mesma turma</small><h1>Agenda compartilhada</h1></div></header>
+<form method="get" class="filters"><label>Turma<select name="turma" onchange="this.form.submit()">{{range .Classes}}<option value="{{.ID}}" {{if eq $.Class .ID}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label></form>
+{{if or (eq .User.ID 0) (eq .User.Role "Responsável")}}<form method="post" action="/compartilhado?turma={{.Class}}" class="box editor"><h2>Compartilhar item</h2><p>Compartilhe apenas deveres, provas, materiais e recados da turma. Dados pessoais ficam na agenda privada.</p>
+{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}<div class="fields"><label>Tipo<select name="tipo" required><option value="">Selecione</option>{{range .Types}}<option>{{.}}</option>{{end}}</select></label><label>Título<input name="titulo" required maxlength="4000"></label><label>Disciplina (opcional)<input name="disciplina" maxlength="4000"></label><label>Data do item<input name="data" type="date" required></label><label>Horário (opcional)<input name="hora" type="time"></label><label class="wide">Detalhes<input name="detalhes" maxlength="4000"></label></div><footer><button>Publicar para a turma</button></footer></form>{{end}}
+{{range .Items}}<article class="box journal"><div class="day-top"><div><small>{{.Class}}</small><h2>{{.Title}}</h2><p>{{.Type}}{{if .Subject}} · {{.Subject}}{{end}}{{if .Date}} · {{.Date}}{{end}}{{if .Time}} · {{.Time}}{{end}}</p></div></div>
+{{if .Details}}<p class="notes">{{.Details}}</p>{{end}}<p class="notes">Publicado por {{.Author}} · Confirmado por {{.Confirmations}} responsável{{if ne .Confirmations "1"}}s{{end}}</p>
+{{if and (eq $.User.Role "Responsável") (not .Confirmed)}}<form method="post" action="/compartilhado?turma={{$.Class}}"><input type="hidden" name="confirmar" value="{{.ID}}"><button>Confirmar item</button></form>{{else if .Confirmed}}<p class="notes">Você confirmou este item.</p>{{end}}
+{{if $.Enrollments}}<form method="post" action="/compartilhado?turma={{$.Class}}"><input type="hidden" name="copiar" value="{{.ID}}"><label>Adicionar à agenda de<select name="matricula">{{range $.Enrollments}}<option value="{{.ID}}">{{index .Cells 0}}</option>{{end}}</select></label><button>Copiar item</button></form>{{end}}</article>
+{{else}}<section class="box empty"><h2>Nenhum item compartilhado nesta turma.</h2></section>{{end}}</main>
+{{end}}

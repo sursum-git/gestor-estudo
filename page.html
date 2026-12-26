@@ -21,6 +21,7 @@
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
 <label>Usuário<input name="usuario" placeholder="admin" autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label><button>Entrar →</button></form></div></main>
 {{else if .Reader}}{{template "reader" .Reader}}
+{{else if .Shared}}{{template "shared" .Shared}}
 {{else}}
 <aside>{{template "brand"}}
 <nav><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>

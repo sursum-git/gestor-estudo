@@ -49,6 +49,7 @@ type row struct {
 }
 type view struct {
 	Reader                *readerView
+	Shared                *sharedAgendaView
 	Accounts              *accountsView
 	Day                   schoolDay
 	Days                  []schoolDay
@@ -261,6 +262,9 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 				}
 				if err == nil && v.Error == "" {
 					err = a.save(s, keys, &v)
+					if err == nil && s.Key == "matriculas" {
+						err = a.syncEnrollmentClass(v.ID)
+					}
 				}
 			}
 		}

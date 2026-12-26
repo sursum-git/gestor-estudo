@@ -26,7 +26,7 @@
 <aside>{{template "brand"}}
 <nav><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
 <small>Cadastros</small>
-{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
+{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
 <form method="post" action="/sair"><span>Administrador</span><button class="exit">Sair ↗</button></form></aside>
 <main>
 {{if .Accounts}}{{template "accounts" .Accounts}}{{else}}

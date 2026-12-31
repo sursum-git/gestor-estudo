@@ -25,7 +25,7 @@ chmod 600 .env
 
 Guarde o valor de GESTOR_SENHA em um gerenciador de senhas. Ele é a senha de admin. Nunca reutilize a senha do ambiente de teste. Mantenha o arquivo apenas no servidor.
 
-O administrador é a conta especial `admin`: ela é disponibilizada pela aplicação usando `GESTOR_SENHA`, não por uma cópia do banco local. Uma instalação nova não leva crianças, matrículas, tarefas, fotos ou contas de responsáveis; a biblioteca BNCC acompanha o programa. Se for necessário usar a senha administrativa existente, configure-a diretamente no `.env` privado do servidor, sem colocá-la no pacote ou no Git. Configure também as variáveis SMTP e push necessárias nesse arquivo: as configurações e credenciais do computador local não são copiadas automaticamente.
+O administrador é a conta especial `admin`. Em uma instalação nova, sua senha inicial vem de `GESTOR_SENHA`. Quando ela for alterada pelo próprio administrador, a nova credencial protegida ficará no banco e a senha antiga do `.env` deixará de valer; preserve o banco nos backups. Uma instalação nova não leva crianças, matrículas, tarefas, fotos ou contas de responsáveis; a biblioteca BNCC acompanha o programa. Configure senhas diretamente no `.env` privado do servidor, sem colocá-las no pacote ou no Git. Configure também as variáveis SMTP e push necessárias nesse arquivo: as configurações e credenciais do computador local não são copiadas automaticamente.
 
 O fuso padrão é `America/Sao_Paulo`. Para outro fuso, defina `GESTOR_TZ` no `.env` antes de iniciar o serviço; isso afeta os horários de estudo e de envio dos avisos.
 

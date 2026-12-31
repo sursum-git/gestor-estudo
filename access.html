@@ -1,5 +1,6 @@
 {{define "accounts"}}
 <header><div><small>Administração</small><h1>Usuários</h1><p>Escolha quem pode consultar os dados de cada filho.</p></div></header>
+{{if .Pending}}<section class="box journal"><h2>Solicitações pendentes</h2><p>Confirme a identidade e vincule as crianças antes de ativar o acesso. Os e-mails informados ainda não foram verificados.</p>{{range .Pending}}<article><p><strong>{{index .Cells 0}}</strong> · {{index .Cells 1}} · usuário {{index .Cells 3}}</p>{{if index .Cells 2}}<p>{{index .Cells 2}}</p>{{end}}<a href="/usuarios?id={{.ID}}#conta">Revisar e aprovar</a></article>{{end}}</section>{{end}}
 {{range .Users}}<article class="box journal"><div class="day-top"><div><h2>{{index .Cells 0}}</h2>
 <p>{{index .Cells 1}} · {{index .Cells 2}}</p><p>{{index .Cells 3}}</p></div>
 <a class="edit" aria-label="Editar usuário {{index .Cells 0}}" href="/usuarios?id={{.ID}}#conta"><svg aria-hidden="true"><use href="#editar"/></svg></a></div></article>{{end}}
@@ -25,7 +26,7 @@
 {{end}}
 
 {{define "reader"}}
-<aside>{{template "brand"}}{{template "menu-button"}}<nav id="navegacao-principal">{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a>{{if eq .User.Role "Responsável"}}<a href="/planejamento"><svg><use href="#agenda"/></svg>Planejamento de estudos</a>{{end}}</nav>
+<aside>{{template "brand"}}{{template "menu-button"}}<nav id="navegacao-principal">{{range .Panels}}<a href="/{{.Key}}?filho={{$.Child}}" {{if eq .Key $.Current.Key}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a>{{if eq .User.Role "Responsável"}}<a href="/planejamento"><svg><use href="#agenda"/></svg>Planejamento de estudos</a>{{end}}<a href="/minha-senha">Alterar minha senha</a></nav>
 <form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
 <main><header><div><small>{{.User.Role}} · Somente consulta</small><h1>{{.Current.Title}}</h1></div></header>
 {{if .Children}}

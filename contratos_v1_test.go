@@ -32,7 +32,11 @@ func TestContratosV1IsolamPerfisFamiliasEPaginacao(t *testing.T) {
 		name, role string
 		id         int
 	}{{"ana", "Responsável", 1}, {"bruno", "Responsável", 2}, {"carla", "Responsável", 3}, {"prof", "Professor particular", 4}, {"admin", "Administrador", 0}} {
-		a.sessions[x.name] = session{User: identity{ID: x.id, Version: 1, Name: x.name, Role: x.role}, Expires: time.Now().Add(time.Hour)}
+		version := 1
+		if x.id == 0 {
+			version = 0
+		}
+		a.sessions[x.name] = session{User: identity{ID: x.id, Version: version, Name: x.name, Role: x.role}, Expires: time.Now().Add(time.Hour)}
 	}
 	ana, _ := a.principalFromSession("ana")
 	bruno, _ := a.principalFromSession("bruno")

@@ -85,5 +85,10 @@ func (a *app) saveAccount(actor identity, c accountCommand, password string) err
 			}
 		}
 	}
+	if c.Active {
+		if _, err = tx.Exec(`UPDATE cadastro_solicitacoes SET status='Aprovado' WHERE usuario=? AND status='Pendente'`, id); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }

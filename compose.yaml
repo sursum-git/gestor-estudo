@@ -7,6 +7,7 @@ services:
       GESTOR_ADDR: "0.0.0.0:3000"
       TZ: "${GESTOR_TZ:-America/Sao_Paulo}"
       GESTOR_HTTPS: "1"
+      GESTOR_URL_PUBLICA: "https://${SITE_HOST:?Defina o domínio do site}"
       GESTOR_SENHA: "${GESTOR_SENHA:?Defina a senha do administrador}"
       GESTOR_SMTP_HOST: "${GESTOR_SMTP_HOST:-}"
       GESTOR_SMTP_PORTA: "${GESTOR_SMTP_PORTA:-}"

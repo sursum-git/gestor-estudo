@@ -34,7 +34,11 @@ func TestContratosDetalhesPreservamPermissoes(t *testing.T) {
 		id         int
 		name, role string
 	}{{1, "ana", "Responsável"}, {2, "bruno", "Responsável"}, {3, "carla", "Responsável"}, {4, "prof", "Professor particular"}, {0, "admin", "Administrador"}} {
-		a.sessions[x.name] = session{User: identity{ID: x.id, Version: 1, Name: x.name, Role: x.role}, Expires: time.Now().Add(time.Hour)}
+		version := 1
+		if x.id == 0 {
+			version = 0
+		}
+		a.sessions[x.name] = session{User: identity{ID: x.id, Version: version, Name: x.name, Role: x.role}, Expires: time.Now().Add(time.Hour)}
 	}
 	ana, _ := a.principalFromSession("ana")
 	bruno, _ := a.principalFromSession("bruno")

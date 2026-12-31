@@ -5,9 +5,12 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +28,13 @@ CREATE TABLE IF NOT EXISTS acessos(
  usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
  filho INTEGER NOT NULL REFERENCES filhos(id) ON DELETE CASCADE,
  PRIMARY KEY(usuario,filho));
+CREATE TABLE IF NOT EXISTS cadastro_solicitacoes(
+ usuario INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+ nome TEXT NOT NULL, email TEXT NOT NULL, observacao TEXT NOT NULL DEFAULT '',
+ status TEXT NOT NULL DEFAULT 'Pendente' CHECK(status IN ('Pendente','Aprovado')),
+ criado_em TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_credencial(
+ id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, senha BLOB NOT NULL, versao INTEGER NOT NULL);
 `
 
 type identity struct {
@@ -63,6 +73,16 @@ func (a *app) current(r *http.Request) (identity, bool) {
 
 func (a *app) authenticate(name, pw string) (identity, bool) {
 	if name == "admin" {
+		var salt string
+		var key []byte
+		var version int
+		err := a.db.QueryRow(`SELECT salt,senha,versao FROM admin_credencial WHERE id=1`).Scan(&salt, &key, &version)
+		if err == nil {
+			return identity{Name: "admin", Role: "Administrador", Version: version}, subtle.ConstantTimeCompare(keyFor(pw, salt), key) == 1
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return identity{}, false
+		}
 		hash := sha256.Sum256([]byte(pw))
 		return identity{Name: "admin", Role: "Administrador"}, subtle.ConstantTimeCompare(hash[:], a.password[:]) == 1
 	}
@@ -76,6 +96,7 @@ func (a *app) authenticate(name, pw string) (identity, bool) {
 
 func (a *app) login(w http.ResponseWriter, r *http.Request) {
 	msg := ""
+	retorno := safeTaskReturn(r.FormValue("retorno"))
 	if r.Method == "POST" {
 		name := strings.ToLower(strings.TrimSpace(r.PostForm.Get("usuario")))
 		if name == "" {
@@ -113,18 +134,38 @@ func (a *app) login(w http.ResponseWriter, r *http.Request) {
 		a.limits[bucket] = limit
 		a.mu.Unlock()
 		if msg == "" {
-			http.Redirect(w, r, "/", 303)
+			if retorno == "" {
+				retorno = "/"
+			}
+			http.Redirect(w, r, retorno, 303)
 			return
 		}
 	}
-	render(w, map[string]any{"Login": true, "Error": msg, "Title": "Acesso ao Gestor de Estudos"})
+	render(w, map[string]any{"Login": true, "Error": msg, "ReturnTo": retorno, "Title": "Acesso ao Gestor de Estudos"})
+}
+
+// Apenas links internos de tarefas podem sobreviver ao login.
+func safeTaskReturn(raw string) string {
+	u, err := url.ParseRequestURI(raw)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Path != "/tarefa" || u.Fragment != "" {
+		return ""
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(q) != 1 || len(q["id"]) != 1 {
+		return ""
+	}
+	id, err := strconv.Atoi(q.Get("id"))
+	if err != nil || id < 1 {
+		return ""
+	}
+	return "/tarefa?id=" + strconv.Itoa(id)
 }
 
 type accountsView struct {
-	Users, Children, Classes  []row
-	Selected, SelectedClasses map[string]bool
-	ID, Name, Role, Error     string
-	Active                    bool
+	Users, Children, Classes, Pending []row
+	Selected, SelectedClasses         map[string]bool
+	ID, Name, Role, Error             string
+	Active                            bool
 }
 
 func (a *app) accounts(w http.ResponseWriter, r *http.Request, actor identity) {
@@ -170,6 +211,11 @@ func (a *app) accounts(w http.ResponseWriter, r *http.Request, actor identity) {
 	v.Children, v.Classes, v.Users, err = a.listAccountOptions(actor)
 	if err != nil {
 		respondServiceError(w, r, err)
+		return
+	}
+	v.Pending, err = a.list(`SELECT s.usuario,s.nome,s.email,s.observacao,u.login FROM cadastro_solicitacoes s JOIN usuarios u ON u.id=s.usuario WHERE s.status='Pendente' ORDER BY s.criado_em,s.usuario`)
+	if err != nil {
+		fail(w, err)
 		return
 	}
 	render(w, map[string]any{"Title": "Usuários", "Sections": sections, "Accounts": v, "Section": section{}})

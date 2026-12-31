@@ -5,23 +5,35 @@
     if (!("Notification" in window)) { status.textContent = "Este navegador não oferece notificações."; return; }
     const result = await Notification.requestPermission();
     if (result !== "granted") { status.textContent = "As notificações não foram autorizadas no navegador."; return; }
+    let etapa = 'configuracao';
     try {
       const config = await (await fetch('/push')).json();
       if (!config.disponivel || !('serviceWorker' in navigator) || !('PushManager' in window)) {
         status.textContent = 'Notificações ativadas com o sistema aberto. Push ainda não está disponível neste dispositivo ou servidor.'; return;
       }
+      etapa = 'preparacao';
       const worker = await navigator.serviceWorker.register('/push-worker.js');
       let subscription = await worker.pushManager.getSubscription();
       if (!subscription) {
         const value = config.publica.replace(/-/g,'+').replace(/_/g,'/');
         const bytes = Uint8Array.from(atob(value + '='.repeat((4-value.length%4)%4)), c => c.charCodeAt(0));
+        etapa = 'dispositivo';
         subscription = await worker.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes});
       }
       const data = subscription.toJSON();
+      etapa = 'servidor';
       const response = await fetch('/push',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({acao:'registrar',endpoint:data.endpoint,p256dh:data.keys.p256dh,auth:data.keys.auth})});
       if (!response.ok) throw new Error('Falha no registro');
       status.textContent = 'Notificações push ativadas neste dispositivo.';
-    } catch (_) { status.textContent = 'Não foi possível ativar o push. Confira a conexão segura e as configurações do servidor.'; }
+    } catch (_) {
+      const mensagens = {
+        configuracao: 'Não foi possível consultar a configuração de notificações. Confira a conexão e entre novamente no sistema.',
+        preparacao: 'Não foi possível preparar as notificações. Abra o endereço diretamente no Chrome atualizado e tente novamente.',
+        dispositivo: 'O celular não conseguiu registrar as notificações. Abra o endereço diretamente no Chrome e confira as permissões de notificações.',
+        servidor: 'O servidor não aceitou o registro do dispositivo. Entre novamente e tente ativar as notificações.'
+      };
+      status.textContent = mensagens[etapa];
+    }
   });
   const disable = document.getElementById('desativar-push');
   if (disable) disable.addEventListener('click', async () => {

@@ -110,7 +110,7 @@ func testarEnvioSMTP(t *testing.T, overdue, withSubject bool) {
 	if overdue {
 		notice = "Tarefa atrasada: Matemática (prazo 14/05/2027)"
 	}
-	content := studyMailContent{Child: "João\nSilva", Text: notice, Overdue: overdue}
+	content := studyMailContent{Child: "João\nSilva", Text: notice, Overdue: overdue, Link: "https://estudos.example.com/tarefa?id=42"}
 	if withSubject {
 		content.Subject = "Matemática"
 	}
@@ -139,6 +139,9 @@ func testarEnvioSMTP(t *testing.T, overdue, withSubject bool) {
 		}
 		if !strings.Contains(string(body), "Criança: João Silva") || !strings.Contains(string(body), "Aviso: "+notice) {
 			t.Fatalf("dados da tarefa ausentes: %s", body)
+		}
+		if !strings.Contains(string(body), "Abrir tarefa: https://estudos.example.com/tarefa?id=42") {
+			t.Fatalf("link da tarefa ausente: %s", body)
 		}
 		if overdue && (!strings.Contains(string(body), "Disciplina: Matemática") || !strings.Contains(string(body), "Próxima aula: 17/05/2027 às 09:00 até 10:00")) {
 			t.Fatalf("disciplina ou aula ausente: %s", body)

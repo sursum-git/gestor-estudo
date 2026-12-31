@@ -6,7 +6,7 @@ import zipfile
 root = Path(__file__).resolve().parent.parent
 destination = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else root.parent / "gestor-estudo-fonte.zip"
 paths = set()
-for pattern in ("*.go", "*.html", "*.css", "*.js", "go.mod", "go.sum", "README.md", "ABRIR-NO-CODEX.md", "Dockerfile", ".dockerignore", ".gitignore", "compose.yaml", "compose.local.yaml", "bncc-habilidades.json", "deploy/*", "docs/**/*.md", ".github/workflows/*.yml", "scripts/*.py", "scripts/*.ps1"):
+for pattern in ("*.go", "*.html", "*.css", "*.js", "go.mod", "go.sum", "README.md", "ABRIR-NO-CODEX.md", "Dockerfile", ".dockerignore", ".gitignore", "compose.yaml", "compose.local.yaml", "bncc-habilidades.json", "deploy/*", "docs/**/*.md", ".github/workflows/*.yml", "scripts/*.py", "scripts/*.ps1", "scripts/*.js", "scripts/*.sh"):
     paths.update(p for p in root.glob(pattern) if p.is_file())
 required = ["main.go", "go.mod", "bncc-habilidades.json", "acompanhamento.html", "planejamento.html", "push-worker.js", "curso.js", "Dockerfile", ".dockerignore", "compose.yaml"]
 missing = [name for name in required if root / name not in paths]

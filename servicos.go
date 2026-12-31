@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/url"
@@ -93,7 +94,18 @@ func (a *app) authorizeKnownUser(u identity) error {
 }
 func authorizeKnownUserDB(db recordDB, u identity) error {
 	if u.ID == 0 {
-		if u.Role == "Administrador" {
+		if u.Role != "Administrador" {
+			return missingService()
+		}
+		var version int
+		err := db.QueryRow(`SELECT versao FROM admin_credencial WHERE id=1`).Scan(&version)
+		if errors.Is(err, sql.ErrNoRows) && u.Version == 0 {
+			return nil
+		}
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil && version == u.Version {
 			return nil
 		}
 		return missingService()

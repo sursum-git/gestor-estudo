@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,7 +117,13 @@ type pendingPush struct {
 	endpoint, key, auth, attempt string
 }
 
-func (a *app) sendPendingPush(now time.Time, send func(webpush.Subscription) (int, error)) error {
+type pushMessage struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	URL   string `json:"url"`
+}
+
+func (a *app) sendPendingPush(now time.Time, send func(webpush.Subscription, pushMessage) (int, error)) error {
 	rows, err := a.db.Query(`SELECT d.id,av.id,d.endpoint,d.p256dh,d.auth,coalesce(e.tentativa,'') FROM estudo_push_dispositivos d JOIN estudo_avisos av ON av.usuario=d.usuario LEFT JOIN estudo_push_entregas e ON e.dispositivo=d.id AND e.aviso=av.id WHERE av.ativo=1 AND av.lido_em='' AND coalesce(e.enviado,'')='' AND (coalesce(e.tentativa,'')='' OR e.tentativa<=?) AND (av.usuario=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.usuario=av.usuario AND x.filho=av.filho AND u.ativo=1 AND u.perfil='Responsável')) ORDER BY av.id LIMIT 100`, now.Add(-15*time.Minute).UTC().Format(time.RFC3339))
 	if err != nil {
 		return err
@@ -139,15 +147,16 @@ func (a *app) sendPendingPush(now time.Time, send func(webpush.Subscription) (in
 			continue
 		}
 		a.alertsMu.Lock()
-		var valid bool
-		err = a.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM estudo_push_dispositivos d JOIN estudo_avisos av ON av.usuario=d.usuario JOIN agenda i ON i.id=av.agenda WHERE d.id=? AND av.id=? AND av.ativo=1 AND av.lido_em='' AND i.estado IN ('Pendente','Em andamento') AND (av.usuario=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.usuario=av.usuario AND x.filho=av.filho AND u.ativo=1 AND u.perfil='Responsável')))`, p.device, p.alert).Scan(&valid)
+		var taskID int
+		var child, notice, subject string
+		err = a.db.QueryRow(`SELECT i.id,f.nome,av.texto,coalesce(t.nome,'') FROM estudo_push_dispositivos d JOIN estudo_avisos av ON av.usuario=d.usuario JOIN agenda i ON i.id=av.agenda JOIN filhos f ON f.id=av.filho LEFT JOIN materias t ON t.id=i.materia AND t.matricula=i.matricula WHERE d.id=? AND av.id=? AND av.ativo=1 AND av.lido_em='' AND i.estado IN ('Pendente','Em andamento') AND (av.usuario=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.usuario=av.usuario AND x.filho=av.filho AND u.ativo=1 AND u.perfil='Responsável'))`, p.device, p.alert).Scan(&taskID, &child, &notice, &subject)
+		if err == sql.ErrNoRows {
+			a.alertsMu.Unlock()
+			continue
+		}
 		if err != nil {
 			a.alertsMu.Unlock()
 			return err
-		}
-		if !valid {
-			a.alertsMu.Unlock()
-			continue
 		}
 		stamp := now.UTC().Format(time.RFC3339)
 		_, err = a.db.Exec(`INSERT INTO estudo_push_entregas(dispositivo,aviso,tentativa) VALUES(?,?,?) ON CONFLICT(dispositivo,aviso) DO UPDATE SET tentativa=excluded.tentativa`, p.device, p.alert, stamp)
@@ -155,7 +164,8 @@ func (a *app) sendPendingPush(now time.Time, send func(webpush.Subscription) (in
 			a.alertsMu.Unlock()
 			return err
 		}
-		status, e := send(webpush.Subscription{Endpoint: p.endpoint, Keys: webpush.Keys{P256dh: p.key, Auth: p.auth}})
+		message := taskPushMessage(taskID, child, notice, subject)
+		status, e := send(webpush.Subscription{Endpoint: p.endpoint, Keys: webpush.Keys{P256dh: p.key, Auth: p.auth}}, message)
 		if e == nil && status >= 200 && status < 300 {
 			_, err = a.db.Exec(`UPDATE estudo_push_entregas SET enviado=? WHERE dispositivo=? AND aviso=?`, stamp, p.device, p.alert)
 		} else if e == nil && (status == 404 || status == 410) {
@@ -169,18 +179,35 @@ func (a *app) sendPendingPush(now time.Time, send func(webpush.Subscription) (in
 	return nil
 }
 
-func deliverPush(c pushConfig, s webpush.Subscription) (int, error) {
-	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return deliverPushWithClient(c, s, client)
+func taskPushMessage(id int, child, notice, subject string) pushMessage {
+	parts := []string{strings.Join(strings.Fields(child), " ")}
+	if subject = strings.Join(strings.Fields(subject), " "); subject != "" {
+		parts = append(parts, subject)
+	}
+	parts = append(parts, strings.Join(strings.Fields(notice), " "))
+	body := []rune(strings.Join(parts, " · "))
+	if len(body) > 240 {
+		body = append(body[:239], '…')
+	}
+	return pushMessage{Title: "Gestor de Estudos", Body: string(body), URL: "/tarefa?id=" + strconv.Itoa(id)}
 }
 
-func deliverPushWithClient(c pushConfig, s webpush.Subscription, client *http.Client) (int, error) {
+func deliverPush(c pushConfig, s webpush.Subscription, message pushMessage) (int, error) {
+	client := &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return deliverPushWithClient(c, s, message, client)
+}
+
+func deliverPushWithClient(c pushConfig, s webpush.Subscription, message pushMessage, client *http.Client) (int, error) {
 	if !validPushEndpoint(s.Endpoint) {
 		return 0, fmt.Errorf("destino inválido")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	resp, err := webpush.SendNotificationWithContext(ctx, []byte(`{"title":"Gestor de Estudos","body":"Há avisos de estudo para consultar."}`), &s, &webpush.Options{HTTPClient: client, Subscriber: strings.TrimPrefix(c.Contact, "mailto:"), VAPIDPublicKey: c.Public, VAPIDPrivateKey: c.Private, TTL: 3600})
+	payload, err := json.Marshal(message)
+	if err != nil {
+		return 0, err
+	}
+	resp, err := webpush.SendNotificationWithContext(ctx, payload, &s, &webpush.Options{HTTPClient: client, Subscriber: strings.TrimPrefix(c.Contact, "mailto:"), VAPIDPublicKey: c.Public, VAPIDPrivateKey: c.Private, TTL: 3600})
 	if err != nil {
 		return 0, err
 	}

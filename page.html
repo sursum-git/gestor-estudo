@@ -21,14 +21,15 @@
 {{if .Login}}
 <main class="login"><div>{{template "brand"}}<form method="post" class="box"><h1>Boas-vindas</h1><p>Entre com sua conta.</p>
 {{if .Error}}<p role="alert">{{.Error}}</p>{{end}}
-<label>Usuário<input name="usuario" placeholder="admin" autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label><button>Entrar →</button></form></div></main>
+{{if .ReturnTo}}<input type="hidden" name="retorno" value="{{.ReturnTo}}">{{end}}
+<label>Usuário<input name="usuario" placeholder="admin" autocomplete="username"></label><label>Senha<input type="password" name="senha" required autocomplete="current-password"></label><button>Entrar →</button><p><a href="/cadastro">Solicitar cadastro</a></p></form></div></main>
 {{else if .Reader}}{{template "reader" .Reader}}
 {{else if .Shared}}{{template "shared" .Shared}}
 {{else}}
 <aside>{{template "brand"}}
 {{template "menu-button"}}<nav id="navegacao-principal"><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
 <small>Cadastros</small>
-{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a><a href="/planejamento"><svg><use href="#agenda"/></svg>Planejamento de estudos</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
+{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a><a href="/planejamento"><svg><use href="#agenda"/></svg>Planejamento de estudos</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a><a href="/minha-senha">Alterar minha senha</a></nav>
 <form method="post" action="/sair"><span>Administrador</span><button class="exit">Sair ↗</button></form></aside>
 <main>
 {{if .Accounts}}{{template "accounts" .Accounts}}{{else}}

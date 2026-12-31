@@ -54,6 +54,7 @@ type acompanhamentoView struct {
 	Child, Start, End, Error, SelectedPeriod                                                   string
 	Children, Enrollments, Disciplines, Subjects, Tasks, Periods, Pending, Exams, CatalogItems []row
 	Finished, DisciplinesStudied, Studied, Learned, Remaining                                  int
+	PendingRegistrations                                                                       int
 	Catalog                                                                                    bool
 }
 
@@ -64,6 +65,13 @@ func (a *app) acompanhamento(w http.ResponseWriter, r *http.Request, u identity)
 	}
 	v := acompanhamentoView{User: u, Catalog: r.URL.Path == "/cadastros"}
 	var err error
+	if u.ID == 0 {
+		v.PendingRegistrations, err = a.countPendingRegistrations(u)
+		if err != nil {
+			respondServiceError(w, r, err)
+			return
+		}
+	}
 	v.Children, err = a.listAccessibleChildren(u)
 	if err != nil {
 		respondServiceError(w, r, err)

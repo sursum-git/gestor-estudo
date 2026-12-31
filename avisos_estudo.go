@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/mail"
 	"net/smtp"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -32,8 +33,8 @@ type studyAlert struct {
 	Child string `json:"filho"`
 }
 type studyMailContent struct {
-	Child, Text, Subject, NextLesson string
-	Overdue                          bool
+	Child, Text, Subject, NextLesson, Link string
+	Overdue                                bool
 }
 
 type smtpConfig struct{ Host, Port, User, Password, From string }
@@ -114,7 +115,11 @@ func sendStudyMailTLS(c smtpConfig, to string, config *tls.Config, content study
 			details += "Próxima aula: não há aula disponível na grade ou no período da matrícula.\r\n"
 		}
 	}
-	_, err = fmt.Fprintf(body, "Criança: %s\r\nAviso: %s\r\n%s\r\nEntre no Gestor de Estudos para consultar e marcar como lido.\r\n", child, notice, details)
+	link := ""
+	if content.Link != "" {
+		link = "Abrir tarefa: " + content.Link + "\r\n"
+	}
+	_, err = fmt.Fprintf(body, "Criança: %s\r\nAviso: %s\r\n%s\r\n%sEntre no Gestor de Estudos para consultar e marcar como lido.\r\n", child, notice, details, link)
 	if err != nil {
 		body.Close()
 		writer.Close()
@@ -416,13 +421,13 @@ func (a *app) pendingStudyMail(now time.Time, send func(string, studyMailContent
 			if n == 0 {
 				return nil
 			}
-			var subjectID int
+			var subjectID, taskID int
 			var subjectName string
-			e = a.db.QueryRow(`SELECT coalesce(i.materia,0),coalesce(m.nome,'') FROM estudo_avisos av JOIN agenda i ON i.id=av.agenda LEFT JOIN materias m ON m.id=i.materia AND m.matricula=i.matricula WHERE av.id=?`, p.id).Scan(&subjectID, &subjectName)
+			e = a.db.QueryRow(`SELECT i.id,coalesce(i.materia,0),coalesce(m.nome,'') FROM estudo_avisos av JOIN agenda i ON i.id=av.agenda LEFT JOIN materias m ON m.id=i.materia AND m.matricula=i.matricula WHERE av.id=?`, p.id).Scan(&taskID, &subjectID, &subjectName)
 			if e != nil {
 				return e
 			}
-			content := studyMailContent{Child: p.child, Text: p.text, Subject: subjectName, Overdue: strings.HasPrefix(p.event, "atraso:")}
+			content := studyMailContent{Child: p.child, Text: p.text, Subject: subjectName, Link: taskEmailURL(os.Getenv("GESTOR_URL_PUBLICA"), taskID), Overdue: strings.HasPrefix(p.event, "atraso:")}
 			if subjectID != 0 {
 				content.NextLesson, e = a.nextLessonForMail(subjectID, now)
 				if e != nil {
@@ -442,6 +447,17 @@ func (a *app) pendingStudyMail(now time.Time, send func(string, studyMailContent
 	}
 	return nil
 }
+
+// A origem pública é configurada pelo administrador, nunca pelo cabeçalho HTTP.
+func taskEmailURL(base string, id int) string {
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil || id < 1 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return ""
+	}
+	u.Path = "/tarefa"
+	u.RawQuery = url.Values{"id": {strconv.Itoa(id)}}.Encode()
+	return u.String()
+}
 func (a *app) startStudyAlertWorker() {
 	go func() {
 		ticker := time.NewTicker(time.Minute)
@@ -457,7 +473,7 @@ func (a *app) startStudyAlertWorker() {
 					}
 				}
 				if c := readPushConfig(); c.configured() {
-					if err := a.sendPendingPush(now, func(s webpush.Subscription) (int, error) { return deliverPush(c, s) }); err != nil {
+					if err := a.sendPendingPush(now, func(s webpush.Subscription, message pushMessage) (int, error) { return deliverPush(c, s, message) }); err != nil {
 						log.Print("Falha ao processar notificações push.")
 					}
 				}

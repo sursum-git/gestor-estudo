@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -199,9 +200,27 @@ func (a *app) routes() http.Handler {
 			a.login(w, r)
 			return
 		}
+		if r.URL.Path == "/cadastro" {
+			a.register(w, r)
+			return
+		}
 		user, ok := a.current(r)
 		if !ok {
-			http.Redirect(w, r, "/login", 303)
+			destino := "/login"
+			if r.Method == "GET" && r.URL.Path == "/tarefa" {
+				if retorno := safeTaskReturn(r.URL.RequestURI()); retorno != "" {
+					destino += "?retorno=" + url.QueryEscape(retorno)
+				}
+			}
+			http.Redirect(w, r, destino, 303)
+			return
+		}
+		if r.URL.Path == "/tarefa" {
+			a.taskDetail(w, r, user)
+			return
+		}
+		if r.URL.Path == "/minha-senha" {
+			a.ownPassword(w, r, user)
 			return
 		}
 		if r.URL.Path == "/integracoes" {

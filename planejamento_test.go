@@ -303,6 +303,7 @@ func TestTarefaAtrasadaConsideraDataEHorario(t *testing.T) {
 }
 
 func TestAvisoAtrasoAposPrazoLidoEIsoladoPorResponsavel(t *testing.T) {
+	t.Setenv("GESTOR_URL_PUBLICA", "https://estudos.example.com")
 	a, err := openApp(t.TempDir()+"/db", "senha-teste-12345")
 	if err != nil {
 		t.Fatal(err)
@@ -344,6 +345,9 @@ func TestAvisoAtrasoAposPrazoLidoEIsoladoPorResponsavel(t *testing.T) {
 	send := func(to string, content studyMailContent) error {
 		if !content.Overdue {
 			t.Fatal("e-mail de atraso não identificado")
+		}
+		if content.Link != "https://estudos.example.com/tarefa?id=1" {
+			t.Fatalf("link da tarefa inesperado: %q", content.Link)
 		}
 		if content.Child != "Ana" || !strings.Contains(content.Text, "Tarefa atrasada: Dever") || !strings.Contains(content.Text, "08/03/2027") {
 			t.Fatalf("detalhes do e-mail: %+v", content)

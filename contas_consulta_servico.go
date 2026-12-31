@@ -9,6 +9,15 @@ func (a *app) adminOnly(u identity) error {
 	return nil
 }
 
+func (a *app) countPendingRegistrations(u identity) (int, error) {
+	if err := a.adminOnly(u); err != nil {
+		return 0, err
+	}
+	var count int
+	err := a.db.QueryRow(`SELECT count(*) FROM cadastro_solicitacoes WHERE status='Pendente'`).Scan(&count)
+	return count, err
+}
+
 type accountDetails struct {
 	ID, Name, Role    string
 	Active            bool

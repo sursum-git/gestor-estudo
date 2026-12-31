@@ -33,13 +33,13 @@ func (f *fakePushTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(body) == 0 || strings.Contains(string(body), "Há avisos") {
+	if len(body) == 0 || strings.Contains(string(body), "Exercícios") || strings.Contains(string(body), "Matemática") {
 		return nil, io.ErrUnexpectedEOF
 	}
 	return &http.Response{StatusCode: 201, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("")), Request: r}, nil
 }
 
-func TestPushMontaRequisicaoRealSemDadosPessoais(t *testing.T) {
+func TestPushMontaRequisicaoCriptografada(t *testing.T) {
 	private, public, err := webpush.GenerateVAPIDKeys()
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,11 @@ func TestPushMontaRequisicaoRealSemDadosPessoais(t *testing.T) {
 	transport := &fakePushTransport{}
 	client := &http.Client{Transport: transport, Timeout: time.Second}
 	sub := webpush.Subscription{Endpoint: "https://fcm.googleapis.com/fcm/send/teste", Keys: webpush.Keys{P256dh: deviceKey, Auth: base64.RawURLEncoding.EncodeToString(make([]byte, 16))}}
-	status, err := deliverPushWithClient(pushConfig{Public: public, Private: private, Contact: "mailto:teste@example.com"}, sub, client)
+	message := taskPushMessage(42, "Ana", "Tarefa atrasada: Exercícios", "Matemática")
+	if message.URL != "/tarefa?id=42" || !strings.Contains(message.Body, "Exercícios") || !strings.Contains(message.Body, "Matemática") {
+		t.Fatalf("conteúdo do push: %+v", message)
+	}
+	status, err := deliverPushWithClient(pushConfig{Public: public, Private: private, Contact: "mailto:teste@example.com"}, sub, message, client)
 	if err != nil || status != 201 || transport.calls != 1 {
 		t.Fatalf("requisição push: %d %d %v", status, transport.calls, err)
 	}
@@ -96,8 +100,11 @@ func TestPushProtegeDestinoEDeduplica(t *testing.T) {
 	}
 	now := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
 	count := 0
-	send := func(s webpush.Subscription) (int, error) {
+	send := func(s webpush.Subscription, message pushMessage) (int, error) {
 		count++
+		if message.URL != "/tarefa?id=1" || !strings.Contains(message.Body, "Ana") || !strings.Contains(message.Body, "Aviso") {
+			t.Fatalf("dados do aviso: %+v", message)
+		}
 		if s.Endpoint != form.Get("endpoint") {
 			t.Fatal("destino incorreto")
 		}

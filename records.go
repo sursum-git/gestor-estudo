@@ -67,7 +67,10 @@ type view struct {
 }
 
 func (a *app) list(query string, args ...any) ([]row, error) {
-	rs, err := a.db.Query(query, args...)
+	return listFrom(a.db, query, args...)
+}
+func listFrom(db recordDB, query string, args ...any) ([]row, error) {
+	rs, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,19 +97,17 @@ func fail(w http.ResponseWriter, err error) {
 	log.Print(err)
 	http.Error(w, "Falha ao acessar os dados.", 500)
 }
-func (a *app) manage(w http.ResponseWriter, r *http.Request) {
+func (a *app) manage(w http.ResponseWriter, r *http.Request, user identity) {
 	v := view{Title: "Visão geral", Sections: sections, Values: map[string]string{}, Counts: map[string]int{}, Options: map[string][]row{}}
 	if r.URL.Path == "/" && r.Method == "GET" {
-		for _, s := range sections {
-			var n int
-			if err := a.db.QueryRow("SELECT count(*) FROM " + s.Key).Scan(&n); err != nil {
-				fail(w, err)
-				return
-			}
-			v.Counts[s.Key] = n
+		var err error
+		v.Counts, err = a.adminCounts(user)
+		if err != nil {
+			respondServiceError(w, r, err)
+			return
 		}
 		v.Section = enrollments
-		rows, err := a.list(enrollments.Query + " LIMIT 6")
+		rows, err := a.listAdminRecords(user, "matriculas", true)
 		if err != nil {
 			fail(w, err)
 			return
@@ -130,7 +131,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if !q.Has("id") && !q.Has("novo") && r.Method == "GET" {
 		if s.Key == "dias" {
-			err := a.loadDays(&v, q)
+			err := a.loadDays(user, &v, q)
 			if err == sql.ErrNoRows {
 				http.NotFound(w, r)
 				return
@@ -146,7 +147,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.Key == "agenda" {
-			if err := a.loadAgenda(&v, q); err != nil {
+			if err := a.loadAgenda(user, &v, q); err != nil {
 				fail(w, err)
 				return
 			}
@@ -154,14 +155,14 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if s.Key == "aulas" {
-			if err := a.week(&v, q.Get("matricula")); err != nil {
+			if err := a.week(user, &v, q.Get("matricula")); err != nil {
 				fail(w, err)
 				return
 			}
 			render(w, v)
 			return
 		}
-		rows, err := a.list(s.Query)
+		rows, err := a.listAdminRecords(user, s.Key, false)
 		if err != nil {
 			fail(w, err)
 			return
@@ -191,22 +192,13 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	if q.Has("id") {
 		v.ID = q.Get("id")
 		v.Title = s.Edit
-		data := make([]sql.NullString, len(keys))
-		ptr := make([]any, len(keys))
-		for i := range data {
-			ptr[i] = &data[i]
-		}
-		err := a.db.QueryRow("SELECT "+strings.Join(keys, ",")+" FROM "+s.Key+" WHERE id=?", v.ID).Scan(ptr...)
-		if errors.Is(err, sql.ErrNoRows) {
-			http.NotFound(w, r)
-			return
-		}
+		values, err := a.getAdminRecord(user, s.Key, v.ID)
 		if err != nil {
-			fail(w, err)
+			respondServiceError(w, r, err)
 			return
 		}
-		for i, key := range keys {
-			v.Values[key] = data[i].String
+		for _, key := range keys {
+			v.Values[key] = values[key]
 		}
 		if s.Key == "agenda" && v.Values["tipo"] == "Foto da agenda" {
 			s.Fields = slices.Clone(s.Fields)
@@ -238,35 +230,14 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "Confirmação necessária", 400)
 				return
 			}
-			_, err = a.db.Exec("DELETE FROM "+s.Key+" WHERE id=?", v.ID)
+			err = a.deleteAdministrativeRecord(user, s.Key, v.ID, true)
 		} else {
 			for _, key := range keys {
 				v.Values[key] = strings.TrimSpace(r.PostForm.Get(key))
 			}
-			v.Error = validate(s, v.Values)
-			if v.Error == "" {
-				if s.Key == "aulas" || s.Key == "materias" {
-					a.scheduleMu.Lock()
-					defer a.scheduleMu.Unlock()
-					v.Error, err = a.checkSchedule(s.Key, v)
-				}
-				if s.Key == "agenda" {
-					var enrollment string
-					err = a.db.QueryRow("SELECT matricula FROM dias WHERE id=?", v.Values["dia_id"]).Scan(&enrollment)
-					if err == sql.ErrNoRows {
-						v.Error = "Escolha um dia escolar válido."
-						err = nil
-					}
-					v.Values["matricula"] = enrollment
-					keys = append(keys, "matricula")
-				}
-				if err == nil && v.Error == "" {
-					err = a.save(s, keys, &v)
-					if err == nil && s.Key == "matriculas" {
-						err = a.syncEnrollmentClass(v.ID)
-					}
-				}
-			}
+			command := recordCommand{ID: v.ID, Values: v.Values}
+			v.Error, err = a.saveAdministrativeRecord(user, s, &command)
+			v.ID = command.ID
 		}
 		if err != nil {
 			var se sqlite3.Error
@@ -279,7 +250,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 				v.Error = "Já existe um dia para esta matrícula e data. Verifique também se há itens vinculados antes de trocar a matrícula."
 			}
 			if s.Key == "agenda" && !v.Deleting {
-				v.Error = "Confira a matrícula e escolha uma matéria que pertença a ela."
+				v.Error = "Confira a matrícula e escolha uma disciplina que pertença a ela."
 			}
 			if v.Deleting {
 				v.Error = "Este cadastro tem registros vinculados e deve ser preservado."
@@ -301,7 +272,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.Key == "agenda" && v.Values["dia_id"] != "" {
-		photos, err := a.list("SELECT id,titulo FROM agenda WHERE dia_id=? AND foto IS NOT NULL ORDER BY id", v.Values["dia_id"])
+		photos, err := a.listAdminDayPhotos(user, v.Values["dia_id"])
 		if err != nil {
 			fail(w, err)
 			return
@@ -310,16 +281,7 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, field := range s.Fields {
 		if field.Kind == "ref" {
-			query := refs[field.Key]
-			var args []any
-			if field.Key == "materia" && s.Key == "agenda" {
-				query = "SELECT t.id,t.nome || ' — ' || v.descricao,t.matricula FROM materias t JOIN vinculos v ON v.id=t.matricula ORDER BY t.nome"
-			}
-			if field.Key == "materia" && v.Filter != "" {
-				query = "SELECT t.id,t.nome || ' — ' || v.descricao FROM materias t JOIN vinculos v ON v.id=t.matricula WHERE v.id=? ORDER BY t.nome"
-				args = append(args, v.Filter)
-			}
-			rows, err := a.list(query, args...)
+			rows, err := a.listAdminReferences(user, field.Key, s.Key, v.Filter)
 			if err != nil {
 				fail(w, err)
 				return
@@ -332,6 +294,24 @@ func (a *app) manage(w http.ResponseWriter, r *http.Request) {
 
 // Identificadores SQL vêm exclusivamente das definições de seção.
 func (a *app) save(s section, keys []string, v *view) error {
+	command := recordCommand{ID: v.ID, Values: v.Values}
+	err := saveRecord(a.db, s, keys, &command)
+	v.ID = command.ID
+	return err
+}
+
+type recordCommand struct {
+	ID     string
+	Values map[string]string
+}
+
+type recordDB interface {
+	Exec(string, ...any) (sql.Result, error)
+	Query(string, ...any) (*sql.Rows, error)
+	QueryRow(string, ...any) *sql.Row
+}
+
+func saveRecord(db recordDB, s section, keys []string, v *recordCommand) error {
 	var args []any
 	var assignments []string
 	for i, key := range keys {
@@ -347,7 +327,16 @@ func (a *app) save(s section, keys []string, v *view) error {
 		query = "UPDATE " + s.Key + " SET " + strings.Join(assignments, ",") + " WHERE id=?"
 		args = append(args, v.ID)
 	}
-	result, err := a.db.Exec(query, args...)
+	result, err := db.Exec(query, args...)
+	if err == nil && v.ID != "" {
+		n, e := result.RowsAffected()
+		if e != nil {
+			return e
+		}
+		if n == 0 {
+			return missingService()
+		}
+	}
 	if err == nil && v.ID == "" {
 		id, e := result.LastInsertId()
 		if e != nil {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"errors"
 	"image"
 	_ "image/jpeg"
@@ -32,6 +31,14 @@ func readPhoto(file *multipart.FileHeader) (photo, error) {
 	if err != nil {
 		return photo{}, err
 	}
+	return validatePhoto(data)
+}
+
+func validatePhoto(data []byte) (photo, error) {
+	invalid := errors.New("Use fotos JPEG ou PNG de até 12 MB e 25 megapixels cada.")
+	if len(data) > 12<<20 {
+		return photo{}, invalid
+	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || (format != "jpeg" && format != "png") || config.Width*config.Height > 25000000 {
 		return photo{}, invalid
@@ -42,16 +49,11 @@ func readPhoto(file *multipart.FileHeader) (photo, error) {
 	return photo{data, "image/" + format}, nil
 }
 
-func (a *app) photos(w http.ResponseWriter, r *http.Request) {
+func (a *app) photos(w http.ResponseWriter, r *http.Request, user identity) {
 	if r.Method == "GET" {
-		var p photo
-		err := a.db.QueryRow("SELECT foto,mime FROM agenda WHERE id=? AND foto IS NOT NULL", r.URL.Query().Get("id")).Scan(&p.data, &p.mime)
-		if err == sql.ErrNoRows {
-			http.NotFound(w, r)
-			return
-		}
+		p, err := a.getAgendaPhoto(user, r.URL.Query().Get("id"))
 		if err != nil {
-			fail(w, err)
+			respondServiceError(w, r, err)
 			return
 		}
 		w.Header().Set("Content-Type", p.mime)
@@ -86,32 +88,8 @@ func (a *app) photos(w http.ResponseWriter, r *http.Request) {
 		}
 		photos = append(photos, p)
 	}
-	tx, err := a.db.Begin()
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	defer tx.Rollback()
-	var enrollment int
-	err = tx.QueryRow("SELECT matricula FROM dias WHERE id=?", day).Scan(&enrollment)
-	if err == sql.ErrNoRows {
-		http.NotFound(w, r)
-		return
-	}
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	for _, p := range photos {
-		_, err = tx.Exec(`INSERT INTO agenda(dia_id,matricula,tipo,titulo,detalhes,data,hora,estado,foto,mime)
- VALUES(?,?,'Foto da agenda','Foto do caderno','','','','Ciente',?,?)`, day, enrollment, p.data, p.mime)
-		if err != nil {
-			fail(w, err)
-			return
-		}
-	}
-	if err = tx.Commit(); err != nil {
-		fail(w, err)
+	if err = a.savePhotos(user, day, photos); err != nil {
+		respondServiceError(w, r, err)
 		return
 	}
 	http.Redirect(w, r, back, 303)

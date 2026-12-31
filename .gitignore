@@ -5,3 +5,4 @@
 *.sqlite*
 .env*
 *.log
+/scripts/resultado-teste-api.txt

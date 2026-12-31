@@ -1,5 +1,5 @@
 {{define "shared"}}
-<aside>{{template "brand"}}<nav><a href="/"><svg><use href="#inicio"/></svg>Voltar ao início</a><a href="/compartilhado" aria-current="page"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
+<aside>{{template "brand"}}{{template "menu-button"}}<nav id="navegacao-principal"><a href="/"><svg><use href="#inicio"/></svg>Voltar ao início</a><a href="/compartilhado" aria-current="page"><svg><use href="#agenda"/></svg>Agenda compartilhada</a></nav>
 <form method="post" action="/sair"><span>{{.User.Name}}</span><button class="exit">Sair ↗</button></form></aside>
 <main><header><div><small>Compartilhada somente com responsáveis da mesma turma</small><h1>Agenda compartilhada</h1></div></header>
 <form method="get" class="filters"><label>Turma<select name="turma">{{range .Classes}}<option value="{{.ID}}" {{if eq $.Class .ID}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label><button>Ver turma</button></form>

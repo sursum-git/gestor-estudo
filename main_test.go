@@ -128,7 +128,8 @@ func TestResponsavel(t *testing.T) {
 	}
 	defer a.db.Close()
 	login()
-	request("/", "", 200, "Transferida")
+	request("/", "", 200, "Pendências")
+	request("/matriculas", "", 200, "Transferida")
 	request("/aulas", "", 200, "08:00")
 	request("/agenda", "", 200, "Páginas 10 a 14")
 	request("/matriculas", "", 200, "Beta")

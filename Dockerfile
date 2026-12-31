@@ -9,5 +9,6 @@ FROM debian:bookworm-slim
 WORKDIR /srv
 RUN install -d -m 700 -o 10001 -g 10001 /srv/data
 COPY --from=build /gestor /usr/local/bin/gestor
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 USER 10001:10001
 ENTRYPOINT ["/usr/local/bin/gestor"]

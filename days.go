@@ -60,31 +60,16 @@ func migrateDays(db *sql.DB) error {
 
 type schoolDay struct{ ID, Date, Enrollment, Attendance, Reason, Notes, Count, EnrollmentID string }
 
-func (a *app) loadDays(v *view, q url.Values) error {
+func (a *app) loadDays(u identity, v *view, q url.Values) error {
+	f := dayFilter{Enrollment: q.Get("matricula"), Date: q.Get("data"), ID: q.Get("abrir")}
 	var err error
-	v.Options["matricula"], err = a.list(refs["matricula"])
+	v.Days, v.Options["matricula"], err = a.listAdminDays(u, f)
 	if err != nil {
 		return err
 	}
-	v.Filter = q.Get("matricula")
-	date, id := q.Get("data"), q.Get("abrir")
-	v.Values["data"] = date
-	query := schoolDays.Query + " WHERE (?='' OR d.matricula=?) AND (?='' OR d.data=?) AND (?='' OR d.id=?) ORDER BY d.data DESC,d.id DESC"
-	rows, err := a.db.Query(query, v.Filter, v.Filter, date, date, id, id)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var d schoolDay
-		if err := rows.Scan(&d.ID, &d.Date, &d.Enrollment, &d.Attendance, &d.Reason, &d.Notes, &d.Count, &d.EnrollmentID); err != nil {
-			return err
-		}
-		v.Days = append(v.Days, d)
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
+	v.Filter = f.Enrollment
+	v.Values["data"] = f.Date
+	id := f.ID
 	if id != "" {
 		if len(v.Days) == 0 {
 			return sql.ErrNoRows
@@ -92,7 +77,7 @@ func (a *app) loadDays(v *view, q url.Values) error {
 		v.Day = v.Days[0]
 		v.Title = fmt.Sprintf("Dia escolar · %s", v.Day.Date)
 		v.Section.Description = v.Day.Enrollment
-		return a.loadAgenda(v, url.Values{"dia": {v.Day.ID}})
+		return a.loadAgenda(u, v, url.Values{"dia": {v.Day.ID}})
 	}
 	return nil
 }

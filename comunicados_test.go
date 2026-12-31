@@ -42,6 +42,18 @@ func TestFluxoComunicadoComImagemHistoricoETarefa(t *testing.T) {
 	if w := call("ana", "POST", "/comunicados", "acao=criar&matricula=1&publico=turma&data=2026-05-10&titulo=Aviso&texto=Original", form); w.Code != 303 {
 		t.Fatalf("criar %d %s", w.Code, w.Body.String())
 	}
+	if err = a.createNotice(identity{ID: 2, Version: 1, Role: "Responsável"}, noticeCommand{Enrollment: "1", Scope: "turma", Date: "2026-05-10", Title: "Inválido"}); err == nil {
+		t.Fatal("serviço permitiu criar comunicado com matrícula de outra família")
+	}
+	if _, err = a.getNoticeDetail(identity{ID: 2, Version: 1, Role: "Responsável"}, 1); err == nil {
+		t.Fatal("serviço consultou comunicado de outra escola")
+	}
+	if err = a.updateNotice(identity{ID: 2, Version: 1, Role: "Responsável"}, 1, "Intruso"); err == nil {
+		t.Fatal("serviço permitiu acesso a comunicado de outra escola")
+	}
+	if err = a.createNoticeTask(identity{ID: 3, Version: 1, Role: "Responsável"}, 1, noticeTask{Enrollment: "1", Day: "2026-05-10", Title: "Intruso", Kind: "Lição de casa"}); err == nil {
+		t.Fatal("serviço permitiu criar tarefa na matrícula de outra família")
+	}
 	if w := call("beto", "GET", "/comunicados?id=1", "", form); w.Code != 404 {
 		t.Fatalf("vazamento comunicado: %d", w.Code)
 	}
@@ -66,6 +78,15 @@ func TestFluxoComunicadoComImagemHistoricoETarefa(t *testing.T) {
 	if err = png.Encode(&encoded, img); err != nil {
 		t.Fatal(err)
 	}
+	if err = a.saveNoticeImage(identity{ID: 2, Version: 1, Role: "Responsável"}, 1, encoded.Bytes()); err == nil {
+		t.Fatal("serviço aceitou anexo de outra escola")
+	}
+	if err = a.saveNoticeImage(identity{ID: 3, Version: 1, Role: "Responsável"}, 1, encoded.Bytes()); err == nil {
+		t.Fatal("serviço aceitou anexo de outro autor")
+	}
+	if err = a.saveNoticeImage(identity{ID: 1, Version: 1, Role: "Responsável"}, 1, []byte("imagem inválida")); err == nil {
+		t.Fatal("serviço aceitou imagem inválida")
+	}
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	file, e := writer.CreateFormFile("imagem", "teste.png")
@@ -85,6 +106,12 @@ func TestFluxoComunicadoComImagemHistoricoETarefa(t *testing.T) {
 	a.routes().ServeHTTP(w, r)
 	if w.Code != 303 {
 		t.Fatalf("imagem %d %s", w.Code, w.Body.String())
+	}
+	if _, err = a.getNoticeImage(identity{ID: 2, Version: 1, Role: "Responsável"}, "1"); err == nil {
+		t.Fatal("serviço expôs imagem para outra escola")
+	}
+	if _, err = a.getNoticeImage(identity{ID: 3, Version: 1, Role: "Responsável"}, "1"); err != nil {
+		t.Fatalf("serviço negou imagem à mesma turma: %v", err)
 	}
 	if w := call("beto", "GET", "/comunicado-imagem?id=1", "", form); w.Code != 404 {
 		t.Fatalf("vazamento imagem: %d", w.Code)

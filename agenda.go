@@ -1,8 +1,33 @@
 package main
 
-import "net/url"
+import (
+	"database/sql"
+	"errors"
+	"net/url"
+)
 
-// A chave composta impede vincular o item a uma matéria de outra matrícula.
+// saveAgenda é usado pela interface e pela aprovação das propostas da API.
+func saveAgenda(db recordDB, definition section, v *recordCommand) (string, error) {
+	if msg := validate(definition, v.Values); msg != "" {
+		return msg, nil
+	}
+	var enrollment string
+	if err := db.QueryRow("SELECT matricula FROM dias WHERE id=?", v.Values["dia_id"]).Scan(&enrollment); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "Escolha um dia escolar válido.", nil
+		}
+		return "", err
+	}
+	v.Values["matricula"] = enrollment
+	keys := make([]string, 0, len(definition.Fields)+1)
+	for _, f := range definition.Fields {
+		keys = append(keys, f.Key)
+	}
+	keys = append(keys, "matricula")
+	return "", saveRecord(db, definition, keys, v)
+}
+
+// A chave composta impede vincular o item a uma disciplina de outra matrícula.
 const agendaSchema = `
 CREATE UNIQUE INDEX IF NOT EXISTS materia_vinculo ON materias(id,matricula);
 CREATE TABLE IF NOT EXISTS agenda(
@@ -31,7 +56,7 @@ var agenda = section{
 	Key: "agenda", Title: "Agenda", New: "Adicionar item", Edit: "Editar item",
 	Description: "Organize estudos, entregas e recados por data e matrícula.",
 	Fields: []field{
-		f("dia_id", "Dia escolar", "ref*"), f("materia", "Matéria (opcional)", "ref"),
+		f("dia_id", "Dia escolar", "ref*"), f("materia", "Disciplina (opcional)", "ref"),
 		choice("tipo", "Tipo", itemTypes...), f("titulo", "Título", "text*"),
 		f("data", "Prazo ou data do compromisso (opcional)", "date"), f("hora", "Horário", "time"),
 		choice("estado", "Situação", itemStates...), f("detalhes", "Conteúdo, páginas ou instruções", "textarea"),
@@ -52,26 +77,14 @@ type agendaList struct {
 	Kind, State   string
 }
 
-func (a *app) loadAgenda(v *view, q url.Values) error {
-	options, err := a.list(refs["matricula"])
+func (a *app) loadAgenda(u identity, v *view, q url.Values) error {
+	f := agendaFilter{Day: q.Get("dia"), Enrollment: q.Get("matricula"), Kind: q.Get("tipo"), State: q.Get("estado")}
+	list, options, err := a.listAdminAgenda(u, f)
 	if err != nil {
 		return err
 	}
 	v.Options["matricula"] = options
-	v.Filter = q.Get("matricula")
-	list := agendaList{Types: append([]string{"Foto da agenda"}, itemTypes...), States: itemStates, Kind: q.Get("tipo"), State: q.Get("estado")}
-	rows, err := a.db.Query(agenda.Query, q.Get("dia"), q.Get("dia"), v.Filter, v.Filter, list.Kind, list.Kind, list.State, list.State)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var i agendaItem
-		if err := rows.Scan(&i.ID, &i.Title, &i.Kind, &i.State, &i.Date, &i.Time, &i.Enrollment, &i.Subject, &i.Details, &i.DayID, &i.DayDate, &i.NoticeID); err != nil {
-			return err
-		}
-		list.Items = append(list.Items, i)
-	}
+	v.Filter = f.Enrollment
 	v.Agenda = list
-	return rows.Err()
+	return nil
 }

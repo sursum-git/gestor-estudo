@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · Gestor de Estudos</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{.Title}} · Gestor de Estudos</title><link rel="stylesheet" href="/style.css"><script src="/avisos-estudo.js" defer></script><script src="/menu.js" defer></script></head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="defs">
 <symbol id="logo" viewBox="0 0 24 24"><path d="M2 5q5-2 10 2 5-4 10-2v14q-5-2-10 2-5-4-10-2zM12 7v14"/></symbol>
@@ -7,6 +7,7 @@
 <symbol id="filhos" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-2q0-5 7-5t7 5v2M16 4a4 4 0 010 8m2 3q4 1 4 6"/></symbol>
 <symbol id="escolas" viewBox="0 0 24 24"><path d="M2 9l10-6 10 6zM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20"/></symbol>
 <symbol id="anos" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18M8 16h3"/></symbol>
+<symbol id="cursos" viewBox="0 0 24 24"><path d="M2 9l10-5 10 5-10 5zM6 11v6q6 4 12 0v-6"/></symbol>
 <symbol id="matriculas" viewBox="0 0 24 24"><path d="M1 9l11-5 11 5-11 5zM5 11v6q7 5 14 0v-6m3-1v7"/></symbol>
 <symbol id="professores" viewBox="0 0 24 24"><circle cx="7" cy="8" r="3"/><path d="M2 21v-3a5 5 0 0 1 10 0v3M12 4h10v12h-7m-3-3 5-5"/></symbol>
 <symbol id="materias" viewBox="0 0 24 24"><path d="M5 19V5a2 2 0 0 1 2-2h12v14H7a2 2 0 0 0 0 4h12M9 8h6m-6 4h4"/></symbol>
@@ -15,6 +16,7 @@
 <symbol id="agenda" viewBox="0 0 24 24"><rect x="5" y="3" width="16" height="18" rx="3"/><path d="M3 8h4m-4 8h4m3-4 3 3 5-6"/></symbol>
 <symbol id="editar" viewBox="0 0 24 24"><path d="m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></symbol>
 </svg>
+{{define "menu-button"}}<button type="button" class="menu-toggle" aria-expanded="false" aria-controls="navegacao-principal">☰ Menu</button>{{end}}
 {{define "brand"}}<div class="brand"><svg><use href="#logo"/></svg>Gestor de Estudos</div>{{end}}
 {{if .Login}}
 <main class="login"><div>{{template "brand"}}<form method="post" class="box"><h1>Boas-vindas</h1><p>Entre com sua conta.</p>
@@ -24,9 +26,9 @@
 {{else if .Shared}}{{template "shared" .Shared}}
 {{else}}
 <aside>{{template "brand"}}
-<nav><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
+{{template "menu-button"}}<nav id="navegacao-principal"><a href="/" {{if eq .Title "Visão geral"}}aria-current="page"{{end}}><svg><use href="#inicio"/></svg>Visão geral</a>
 <small>Cadastros</small>
-{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
+{{range .Sections}}<a href="/{{.Key}}" {{if and (ne $.Title "Visão geral") (eq $.Section.Key .Key)}}aria-current="page"{{end}}><svg><use href="#{{.Key}}"/></svg>{{.Title}}</a>{{end}}<a href="/compartilhado"><svg><use href="#agenda"/></svg>Agenda compartilhada</a><a href="/comunicados"><svg><use href="#agenda"/></svg>Comunicados</a><a href="/planejamento"><svg><use href="#agenda"/></svg>Planejamento de estudos</a><a href="/usuarios" {{if .Accounts}}aria-current="page"{{end}}><svg><use href="#filhos"/></svg>Usuários</a></nav>
 <form method="post" action="/sair"><span>Administrador</span><button class="exit">Sair ↗</button></form></aside>
 <main>
 {{if .Accounts}}{{template "accounts" .Accounts}}{{else}}
@@ -52,13 +54,14 @@
 {{if eq .Kind "textarea"}}<textarea name="{{.Key}}" rows="4">{{ $value }}</textarea>
 {{else if eq .Kind "ref"}}<select name="{{.Key}}" {{if .Required}}required{{end}}><option value="">Selecione</option>
 {{range index $.Options .Key}}<option value="{{.ID}}" {{if gt (len .Cells) 1}}data-enrollment="{{index .Cells 1}}"{{end}} {{if eq .ID $value}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select>
-{{if not (index $.Options .Key)}}{{if eq .Key "dia_id"}}<a href="/dias?novo">Criar dia escolar</a>{{else if eq .Key "professor"}}<a href="/professores?novo">Cadastrar professor</a>{{else if eq .Key "materia"}}<a href="/materias?novo">Cadastrar matéria</a>{{else if eq .Key "matricula"}}<a href="/matriculas?novo">Cadastrar matrícula</a>{{else}}<em>Preencha primeiro o cadastro de {{.Label}}.</em>{{end}}{{end}}
+{{if not (index $.Options .Key)}}{{if eq .Key "dia_id"}}<a href="/dias?novo">Criar dia escolar</a>{{else if eq .Key "professor"}}<a href="/professores?novo">Cadastrar professor</a>{{else if eq .Key "materia"}}<a href="/materias?novo">Cadastrar disciplina</a>{{else if eq .Key "matricula"}}<a href="/matriculas?novo">Cadastrar matrícula</a>{{else}}<em>Preencha primeiro o cadastro de {{.Label}}.</em>{{end}}{{end}}
 {{else if eq .Kind "select"}}<select name="{{.Key}}">{{if not .Required}}<option value="">Selecione</option>{{end}}{{range .Options}}<option {{if eq . $value}}selected{{end}}>{{.}}</option>{{end}}</select>
 {{else}}<input type="{{.Kind}}" name="{{.Key}}" value="{{$value}}" {{if .Required}}required{{end}} {{if eq .Kind "number"}}min="1000" max="9999"{{end}}>{{end}}</label>
 {{end}}</div>
 <footer><button>Salvar</button>{{if index .Values "dia_id"}}<a href="/dias?abrir={{index .Values "dia_id"}}">Cancelar</a>{{else}}<a href="/{{.Section.Key}}{{if .Filter}}?matricula={{.Filter}}{{end}}">Cancelar</a>{{end}}{{if .ID}}<a class="remove" href="?id={{.ID}}&excluir{{if .Filter}}&amp;matricula={{.Filter}}{{end}}">Excluir</a>{{end}}</footer>
 {{end}}</form>
 {{if and (eq .Section.Key "agenda") (not .Deleting)}}<script src="/agenda.js" defer></script>{{end}}
+{{if and (eq .Section.Key "matriculas") (not .Deleting)}}<script src="/curso.js" defer></script>{{end}}
 {{else if eq .Section.Key "dias"}}
 {{if .Day.ID}}
 <section class="box journal">
@@ -110,7 +113,7 @@
 <label>Matrícula<select name="matricula"><option value="">Todas as matrículas</option>
 {{range index .Options "matricula"}}<option value="{{.ID}}" {{if eq .ID $.Filter}}selected{{end}}>{{index .Cells 0}}</option>{{end}}</select></label>
 <button>Filtrar</button></form>
-{{if not .Rows}}<p class="notice">Nenhuma aula programada. {{if not (index .Counts "materias")}}<a href="/materias?novo">Cadastrar matéria →</a>{{else}}Escolha um dia para adicionar a primeira aula.{{end}}</p>{{end}}
+{{if not .Rows}}<p class="notice">Nenhuma aula programada. {{if not (index .Counts "materias")}}<a href="/materias?novo">Cadastrar disciplina →</a>{{else}}Escolha um dia para adicionar a primeira aula.{{end}}</p>{{end}}
 <div class="week">
 {{range .Week}}
 <section class="box day"><div class="heading"><h2>{{.Name}}</h2><a class="edit" href="/aulas?novo&amp;dia={{.Name}}{{if $.Filter}}&amp;matricula={{$.Filter}}{{end}}" aria-label="Adicionar aula em {{.Name}}">＋</a></div>

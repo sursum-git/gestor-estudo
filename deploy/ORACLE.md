@@ -25,6 +25,10 @@ chmod 600 .env
 
 Guarde o valor de GESTOR_SENHA em um gerenciador de senhas. Ele é a senha de admin. Nunca reutilize a senha do ambiente de teste. Mantenha o arquivo apenas no servidor.
 
+O administrador é a conta especial `admin`: ela é disponibilizada pela aplicação usando `GESTOR_SENHA`, não por uma cópia do banco local. Uma instalação nova não leva crianças, matrículas, tarefas, fotos ou contas de responsáveis; a biblioteca BNCC acompanha o programa. Se for necessário usar a senha administrativa existente, configure-a diretamente no `.env` privado do servidor, sem colocá-la no pacote ou no Git. Configure também as variáveis SMTP e push necessárias nesse arquivo: as configurações e credenciais do computador local não são copiadas automaticamente.
+
+O fuso padrão é `America/Sao_Paulo`. Para outro fuso, defina `GESTOR_TZ` no `.env` antes de iniciar o serviço; isso afeta os horários de estudo e de envio dos avisos.
+
 ## 3. Primeira publicação
 
 Em um computador com acesso SSH à VM, na raiz do projeto com as alterações já commitadas, confirme a identidade da VM pelo console da Oracle e substitua o endereço abaixo.
@@ -32,7 +36,7 @@ Em um computador com acesso SSH à VM, na raiz do projeto com as alterações j�
 ```bash
 destino=ubuntu@IP_DA_VM
 scp deploy/deploy.sh "$destino:gestor/deploy.sh"
-git archive HEAD -- '*.go' go.mod go.sum page.html access.html style.css agenda.js Dockerfile .dockerignore compose.yaml deploy/Caddyfile |
+git archive HEAD |
   ssh "$destino" 'bash "$HOME/gestor/deploy.sh"'
 ```
 

@@ -2,9 +2,9 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -113,25 +113,6 @@ type sharedAgendaView struct {
 	Notifications []row
 }
 
-func (a *app) sharedClasses(u identity) ([]row, error) {
-	if u.ID == 0 {
-		return a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
- FROM turmas t JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`)
-	}
-	if u.Role == "Professor particular" {
-		return a.list(`SELECT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
- FROM turma_professor x JOIN turmas t ON t.id=x.turma JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
- JOIN usuarios u ON u.id=x.usuario WHERE u.id=? AND u.versao=? AND u.ativo=1 ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`, u.ID, u.Version)
-	}
-	if u.Role != "Responsável" {
-		return nil, nil
-	}
-	return a.list(`SELECT DISTINCT t.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome
- FROM turmas t JOIN matriculas m ON m.turma_id=t.id JOIN acessos x ON x.filho=m.filho JOIN usuarios u ON u.id=x.usuario
- JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
- WHERE u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa' ORDER BY e.nome,y.ano DESC,t.nivel,t.nome`, u.ID, u.Version)
-}
-
 func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 	classes, err := a.sharedClasses(u)
 	if err != nil {
@@ -157,12 +138,10 @@ func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 		return
 	}
 	v := sharedAgendaView{User: u, Classes: classes, Class: class, Types: itemTypes}
-	if u.ID != 0 {
-		v.Notifications, err = a.list("SELECT id,mensagem FROM notificacoes WHERE usuario=? AND turma=? AND lida=0 ORDER BY id DESC", u.ID, class)
-		if err != nil {
-			fail(w, err)
-			return
-		}
+	v.Notifications, err = a.listSharedNotifications(u, class)
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
 	}
 	v.Enrollments, err = a.sharedEnrollments(u, class)
 	if err != nil {
@@ -171,12 +150,11 @@ func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 	}
 	if r.Method == http.MethodPost {
 		if id := r.PostForm.Get("ler"); id != "" {
-			_, err = a.db.Exec("UPDATE notificacoes SET lida=1 WHERE id=? AND usuario=? AND turma=?", id, u.ID, class)
-			if err != nil {
-				fail(w, err)
+			if err = a.applySharedAction(u, class, "ler", id, ""); err != nil {
+				respondServiceError(w, r, err)
 				return
 			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, 303)
+			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
 			return
 		}
 		if r.PostForm.Get("editar") != "" {
@@ -185,177 +163,56 @@ func (a *app) sharedAgenda(w http.ResponseWriter, r *http.Request, u identity) {
 				http.NotFound(w, r)
 				return
 			}
-			var author int
-			e = a.db.QueryRow("SELECT autor FROM agenda_turma WHERE id=? AND turma=?", item, class).Scan(&author)
-			if e != nil {
-				http.NotFound(w, r)
-				return
-			}
-			if u.ID != 0 && author != u.ID {
-				http.Error(w, "Sem permissão para editar este item.", 403)
-				return
-			}
-			kind, title, date := strings.TrimSpace(r.PostForm.Get("tipo")), strings.TrimSpace(r.PostForm.Get("titulo")), strings.TrimSpace(r.PostForm.Get("data"))
-			if msg := validateSharedItem(kind, title, strings.TrimSpace(r.PostForm.Get("disciplina")), strings.TrimSpace(r.PostForm.Get("detalhes")), date, strings.TrimSpace(r.PostForm.Get("hora"))); msg != "" {
-				v.Error = msg
-			} else {
-				tx, txErr := a.db.Begin()
-				if txErr != nil {
-					fail(w, txErr)
-					return
-				}
-				defer tx.Rollback()
-				_, e = tx.Exec("UPDATE agenda_turma SET tipo=?,titulo=?,disciplina=?,detalhes=?,data=?,hora=? WHERE id=? AND turma=?", kind, title, strings.TrimSpace(r.PostForm.Get("disciplina")), strings.TrimSpace(r.PostForm.Get("detalhes")), date, strings.TrimSpace(r.PostForm.Get("hora")), item, class)
-				if e != nil {
-					fail(w, e)
-					return
-				}
-				if e = notifyClass(tx, class, u.ID, "Item alterado: "+title); e != nil {
-					fail(w, e)
-					return
-				}
-				if e = tx.Commit(); e != nil {
-					fail(w, e)
-					return
-				}
+			c := sharedCommandFromForm(class, r.PostForm)
+			c.Item = item
+			err = a.saveSharedItem(u, c)
+			if err == nil {
 				http.Redirect(w, r, "/compartilhado?turma="+class, 303)
 				return
 			}
+			var business *serviceError
+			if errors.As(err, &business) && business.code == 400 {
+				v.Error = business.message
+			} else {
+				respondServiceError(w, r, err)
+				return
+			}
 		}
-		if r.PostForm.Get("sinalizar") != "" {
-			item, e := sharedNumber(r.PostForm.Get("sinalizar"))
-			reason := strings.TrimSpace(r.PostForm.Get("motivo"))
-			if e != nil || u.ID == 0 || u.Role != "Responsável" || reason == "" || len(reason) > 4000 {
-				http.Error(w, "Sinalização inválida.", 400)
-				return
-			}
-			result, e := a.db.Exec("INSERT OR IGNORE INTO agenda_turma_sinalizacoes(item,usuario,motivo) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM agenda_turma WHERE id=? AND turma=?)", item, u.ID, reason, item, class)
-			if e != nil {
-				fail(w, e)
-				return
-			}
-			n, _ := result.RowsAffected()
-			if n == 0 {
-				http.NotFound(w, r)
-				return
-			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, 303)
-			return
-		}
-		if r.PostForm.Get("resolver") != "" {
-			item, e := sharedNumber(r.PostForm.Get("resolver"))
-			if e != nil || u.ID != 0 {
-				http.Error(w, "Sem permissão.", 403)
-				return
-			}
-			_, e = a.db.Exec("UPDATE agenda_turma_sinalizacoes SET estado='Resolvida',resolvida_por=0 WHERE item=? AND EXISTS (SELECT 1 FROM agenda_turma WHERE id=? AND turma=?)", item, item, class)
-			if e != nil {
-				fail(w, e)
-				return
-			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, 303)
-			return
-		}
-		if r.PostForm.Get("confirmar") != "" {
-			if u.ID == 0 || u.Role != "Responsável" {
-				http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
-				return
-			}
-			item, itemErr := sharedNumber(r.PostForm.Get("confirmar"))
-			if itemErr != nil {
-				http.NotFound(w, r)
-				return
-			}
-			result, confirmErr := a.db.Exec(`INSERT OR IGNORE INTO agenda_turma_confirmacoes(item,usuario)
- SELECT ?,? WHERE EXISTS(SELECT 1 FROM agenda_turma WHERE id=? AND turma=?)`, item, u.ID, item, class)
-			if confirmErr != nil {
-				fail(w, confirmErr)
-				return
-			}
-			if affected, _ := result.RowsAffected(); affected == 0 {
-				var exists bool
-				if confirmErr = a.db.QueryRow("SELECT EXISTS(SELECT 1 FROM agenda_turma_confirmacoes WHERE item=? AND usuario=?)", item, u.ID).Scan(&exists); confirmErr != nil || !exists {
-					http.NotFound(w, r)
+		for _, action := range []string{"sinalizar", "resolver", "confirmar", "copiar"} {
+			if id := r.PostForm.Get(action); id != "" {
+				detail := ""
+				if action == "sinalizar" {
+					detail = r.PostForm.Get("motivo")
+				}
+				if action == "copiar" {
+					detail = r.PostForm.Get("matricula")
+				}
+				if err = a.applySharedAction(u, class, action, id, detail); err != nil {
+					respondServiceError(w, r, err)
 					return
 				}
-			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
-			return
-		}
-		if r.PostForm.Get("copiar") != "" {
-			if u.ID == 0 || u.Role != "Responsável" {
-				http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
+				http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
 				return
 			}
-			item, itemErr := sharedNumber(r.PostForm.Get("copiar"))
-			enrollment, enrollmentErr := sharedNumber(r.PostForm.Get("matricula"))
-			if itemErr != nil || enrollmentErr != nil || a.copySharedItem(u, class, item, enrollment) != nil {
-				http.NotFound(w, r)
-				return
-			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
-			return
 		}
-		if u.ID != 0 && u.Role != "Responsável" && u.Role != "Professor particular" {
-			http.Error(w, "Acesso somente para consulta.", http.StatusForbidden)
-			return
-		}
-		kind := strings.TrimSpace(r.PostForm.Get("tipo"))
-		title := strings.TrimSpace(r.PostForm.Get("titulo"))
-		subject := strings.TrimSpace(r.PostForm.Get("disciplina"))
-		details := strings.TrimSpace(r.PostForm.Get("detalhes"))
-		date := strings.TrimSpace(r.PostForm.Get("data"))
-		hour := strings.TrimSpace(r.PostForm.Get("hora"))
-		v.Error = validateSharedItem(kind, title, subject, details, date, hour)
 		if v.Error == "" {
-			tx, txErr := a.db.Begin()
-			if txErr != nil {
-				fail(w, txErr)
+			err = a.saveSharedItem(u, sharedCommandFromForm(class, r.PostForm))
+			if err == nil {
+				http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
 				return
 			}
-			defer tx.Rollback()
-			_, err = tx.Exec(`INSERT INTO agenda_turma(turma,autor,tipo,titulo,disciplina,detalhes,data,hora)
- VALUES(?,?,?,?,?,?,?,?)`, class, u.ID, kind, title, subject, details, date, hour)
-			if err != nil {
-				fail(w, err)
+			var business *serviceError
+			if errors.As(err, &business) && business.code == 400 {
+				v.Error = business.message
+			} else {
+				respondServiceError(w, r, err)
 				return
 			}
-			if err = notifyClass(tx, class, u.ID, "Novo item: "+title); err != nil {
-				fail(w, err)
-				return
-			}
-			if err = tx.Commit(); err != nil {
-				fail(w, err)
-				return
-			}
-			http.Redirect(w, r, "/compartilhado?turma="+class, http.StatusSeeOther)
-			return
 		}
 	}
-	rows, err := a.db.Query(`SELECT i.id,e.nome || ' · ' || y.ano || ' · ' || t.nivel || ' · Turma ' || t.nome,
- CASE WHEN i.autor=0 THEN 'Administração' WHEN u.perfil='Professor particular' THEN 'Professora: ' || u.login ELSE 'Responsável: ' || u.login END,i.tipo,i.titulo,i.disciplina,i.detalhes,
- strftime('%d/%m/%Y',i.data),i.hora,CAST((SELECT count(*) FROM agenda_turma_confirmacoes c WHERE c.item=i.id) AS TEXT),
- EXISTS(SELECT 1 FROM agenda_turma_confirmacoes c WHERE c.item=i.id AND c.usuario=?), i.autor, i.data,
- coalesce((SELECT group_concat(motivo, ' · ') FROM agenda_turma_sinalizacoes s WHERE s.item=i.id AND s.estado='Aberta'),'')
- FROM agenda_turma i JOIN turmas t ON t.id=i.turma JOIN escolas e ON e.id=t.escola JOIN anos y ON y.id=t.letivo
- LEFT JOIN usuarios u ON u.id=i.autor WHERE i.turma=? ORDER BY i.data DESC,i.hora DESC,i.id DESC`, u.ID, class)
+	v.Items, err = a.listSharedItems(u, class)
 	if err != nil {
-		fail(w, err)
-		return
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var i sharedItem
-		var author int
-		if err = rows.Scan(&i.ID, &i.Class, &i.Author, &i.Type, &i.Title, &i.Subject, &i.Details, &i.Date, &i.Time, &i.Confirmations, &i.Confirmed, &author, &i.RawDate, &i.Reports); err != nil {
-			fail(w, err)
-			return
-		}
-		i.CanEdit = u.ID == 0 || u.ID == author
-		v.Items = append(v.Items, i)
-	}
-	if err = rows.Err(); err != nil {
-		fail(w, err)
+		respondServiceError(w, r, err)
 		return
 	}
 	render(w, view{Title: "Agenda compartilhada", Shared: &v})
@@ -368,16 +225,6 @@ func notifyClass(tx *sql.Tx, class string, author int, message string) error {
 	return err
 }
 
-func (a *app) sharedEnrollments(u identity, class string) ([]row, error) {
-	if u.ID == 0 {
-		return a.list(`SELECT m.id,f.nome || ' · ' || m.nivel || CASE WHEN m.turma<>'' THEN ' · Turma ' || m.turma ELSE '' END
- FROM matriculas m JOIN filhos f ON f.id=m.filho WHERE m.turma_id=? ORDER BY f.nome`, class)
-	}
-	return a.list(`SELECT DISTINCT m.id,f.nome || ' · ' || m.nivel || CASE WHEN m.turma<>'' THEN ' · Turma ' || m.turma ELSE '' END
- FROM matriculas m JOIN filhos f ON f.id=m.filho JOIN acessos x ON x.filho=f.id JOIN usuarios u ON u.id=x.usuario
- WHERE m.turma_id=? AND u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa' ORDER BY f.nome`, class, u.ID, u.Version)
-}
-
 func sharedNumber(value string) (int64, error) {
 	id, err := strconv.ParseInt(value, 10, 64)
 	if err != nil || id < 1 {
@@ -387,14 +234,27 @@ func sharedNumber(value string) (int64, error) {
 }
 
 func (a *app) copySharedItem(u identity, class string, item, enrollment int64) error {
+	if u.ID == 0 || u.Role != "Responsável" {
+		return sql.ErrNoRows
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err = copySharedItemDB(tx, u, class, item, enrollment); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func copySharedItemDB(tx *sql.Tx, u identity, class string, item, enrollment int64) error {
+	if u.ID == 0 || u.Role != "Responsável" {
+		return sql.ErrNoRows
+	}
 	var allowed bool
-	err = tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM matriculas m JOIN acessos x ON x.filho=m.filho JOIN usuarios u ON u.id=x.usuario
- WHERE m.id=? AND m.turma_id=? AND u.id=? AND u.versao=? AND u.ativo=1 AND m.estado='Ativa')`, enrollment, class, u.ID, u.Version).Scan(&allowed)
+	err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM matriculas m JOIN acessos x ON x.filho=m.filho JOIN usuarios u ON u.id=x.usuario
+ WHERE m.id=? AND m.turma_id=? AND u.id=? AND u.versao=? AND u.ativo=1 AND u.perfil='Responsável' AND m.estado='Ativa')`, enrollment, class, u.ID, u.Version).Scan(&allowed)
 	if err != nil || !allowed {
 		return sql.ErrNoRows
 	}
@@ -442,7 +302,7 @@ func (a *app) copySharedItem(u identity, class string, item, enrollment int64) e
 	if _, err = tx.Exec("INSERT INTO agenda_turma_copias(item,matricula,agenda) VALUES(?,?,?)", item, enrollment, agenda); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return nil
 }
 
 func validateSharedItem(kind, title, subject, details, date, hour string) string {

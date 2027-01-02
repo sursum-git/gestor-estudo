@@ -162,6 +162,12 @@ fieldset{border:1px solid #bfced8;border-radius:10px;margin:0 0 20px;min-width:0
 .planning nav a{color:#174b56;margin:0;padding:10px}
 .planning nav a:hover{color:#073d43;background:#d9f1eb}
 @media(max-width:800px){
+  .js aside .menu-toggle{display:block;padding:10px 12px;white-space:nowrap}
+  .js aside nav{display:none}
+  .js aside.menu-open nav{display:flex}
+  .js .dashboard-menu .dashboard-toggle{display:block;margin-bottom:8px}
+  .js .dashboard-menu .dashboard-nav{display:none}
+  .js .dashboard-menu.menu-open .dashboard-nav{display:flex}
   .dashboard-menu.menu-ready .dashboard-toggle{display:block;margin-bottom:8px}
   .dashboard-menu.menu-ready .dashboard-nav{display:none}
   .dashboard-menu.menu-ready.menu-open .dashboard-nav{display:flex;flex-direction:column;align-items:stretch}

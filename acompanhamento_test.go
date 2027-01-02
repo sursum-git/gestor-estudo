@@ -108,9 +108,11 @@ func TestAcompanhamentoPorFamiliaETurma(t *testing.T) {
 			t.Fatalf("faltou %q no painel", s)
 		}
 	}
-	selected := call("ana", "/acompanhamento?filho=1&bimestre=1", nil)
-	if selected.Code != 200 || !strings.Contains(selected.Body.String(), "28/04/2027") {
-		t.Fatalf("filtro de bimestre: %d %s", selected.Code, selected.Body.String())
+	for _, parameter := range []string{"periodo", "bimestre"} {
+		selected := call("ana", "/acompanhamento?filho=1&"+parameter+"=1", nil)
+		if selected.Code != 200 || !strings.Contains(selected.Body.String(), "28/04/2027") {
+			t.Fatalf("filtro %s: %d %s", parameter, selected.Code, selected.Body.String())
+		}
 	}
 	suggestions := call("ana", "/bncc-sugestoes?busca=EF04MA09", nil)
 	if suggestions.Code != 200 || !strings.Contains(suggestions.Body.String(), "EF04MA09") {

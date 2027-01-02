@@ -10,6 +10,8 @@ import (
 
 const acompanhamentoSchema = `
 CREATE TABLE IF NOT EXISTS estudo_bimestres(id INTEGER PRIMARY KEY, matricula INTEGER NOT NULL REFERENCES matriculas(id) ON DELETE CASCADE, nome TEXT NOT NULL, inicio TEXT NOT NULL, fim TEXT NOT NULL, UNIQUE(matricula,nome), CHECK(inicio<=fim));
+CREATE UNIQUE INDEX IF NOT EXISTS estudo_periodo_matricula ON estudo_bimestres(id,matricula);
+CREATE TABLE IF NOT EXISTS estudo_periodo_disciplinas(periodo INTEGER NOT NULL, disciplina INTEGER NOT NULL, matricula INTEGER NOT NULL, PRIMARY KEY(periodo,disciplina), FOREIGN KEY(periodo,matricula) REFERENCES estudo_bimestres(id,matricula) ON DELETE CASCADE, FOREIGN KEY(disciplina,matricula) REFERENCES materias(id,matricula) ON DELETE CASCADE);
 CREATE TABLE IF NOT EXISTS estudo_materias(id INTEGER PRIMARY KEY, disciplina INTEGER NOT NULL REFERENCES materias(id) ON DELETE CASCADE, nome TEXT NOT NULL COLLATE NOCASE, situacao TEXT NOT NULL DEFAULT 'Pendente', observacoes TEXT NOT NULL DEFAULT '', estudado_em TEXT NOT NULL DEFAULT '', aprendido_em TEXT NOT NULL DEFAULT '', UNIQUE(disciplina,nome), CHECK(situacao IN ('Pendente','Em estudo','Estudada','Aprendida','Revisar')));
 CREATE TABLE IF NOT EXISTS estudo_materia_tarefa(materia INTEGER NOT NULL REFERENCES estudo_materias(id) ON DELETE CASCADE, tarefa INTEGER NOT NULL REFERENCES agenda(id) ON DELETE CASCADE, PRIMARY KEY(materia,tarefa));
 CREATE TABLE IF NOT EXISTS estudo_catalogo_materias(id INTEGER PRIMARY KEY, turma INTEGER NOT NULL REFERENCES turmas(id) ON DELETE CASCADE, turno TEXT NOT NULL DEFAULT '', disciplina TEXT NOT NULL COLLATE NOCASE, nome TEXT NOT NULL COLLATE NOCASE, UNIQUE(turma,turno,disciplina,nome));
@@ -56,6 +58,9 @@ type acompanhamentoView struct {
 	Finished, DisciplinesStudied, Studied, Learned, Remaining                                  int
 	PendingRegistrations                                                                       int
 	Catalog                                                                                    bool
+	PeriodViews                                                                                []periodView
+	ReferenceToday                                                                             string
+	ReferenceActive                                                                            bool
 }
 
 func (a *app) acompanhamento(w http.ResponseWriter, r *http.Request, u identity) {
@@ -96,7 +101,13 @@ func (a *app) acompanhamento(w http.ResponseWriter, r *http.Request, u identity)
 			http.Error(w, "Selecione uma criança", 400)
 			return
 		}
-		if err := a.applyAcompanhamento(u, v.Child, commandFromForm(r.PostForm)); err != nil {
+		var saveErr error
+		if r.FormValue("acao") == "periodo" {
+			saveErr = a.savePeriodForm(u, v.Child, r)
+		} else {
+			saveErr = a.applyAcompanhamento(u, v.Child, commandFromForm(r.PostForm))
+		}
+		if err := saveErr; err != nil {
 			respondServiceError(w, r, err)
 			return
 		}
@@ -104,13 +115,24 @@ func (a *app) acompanhamento(w http.ResponseWriter, r *http.Request, u identity)
 		return
 	}
 	if v.Child != "" {
-		data, err := a.loadStudyOverview(u, v.Child, r.URL.Query().Get("bimestre"), time.Now())
+		now, active, err := a.referenceNow(v.Child)
+		if err != nil {
+			respondServiceError(w, r, err)
+			return
+		}
+		v.ReferenceToday, v.ReferenceActive = now.Format(time.DateOnly), active
+		period := r.URL.Query().Get("periodo")
+		if period == "" {
+			period = r.URL.Query().Get("bimestre") // Compatibilidade com links antigos.
+		}
+		data, err := a.loadStudyOverview(u, v.Child, period, now)
 		if err != nil {
 			respondServiceError(w, r, err)
 			return
 		}
 		v.Enrollments, v.Disciplines, v.CatalogItems, v.Subjects, v.Tasks, v.Periods, v.Pending, v.Exams = data.Enrollments, data.Disciplines, data.CatalogItems, data.Subjects, data.Tasks, data.Periods, data.Pending, data.Exams
 		v.Start, v.End, v.SelectedPeriod = data.Start, data.End, data.SelectedPeriod
+		v.PeriodViews = data.PeriodViews
 		v.Finished, v.DisciplinesStudied, v.Studied, v.Learned, v.Remaining = data.Finished, data.DisciplinesStudied, data.Studied, data.Learned, data.Remaining
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

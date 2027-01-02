@@ -61,6 +61,7 @@ type planningPage struct {
 	Slots                                                   []planSlot
 	Reminders, Overdue                                      []planTask
 	TypeDelays                                              []typeDelay
+	ReferenceActive                                         bool
 }
 
 type studyDay struct{ Total, Other, Done int }
@@ -199,7 +200,12 @@ func (a *app) planning(w http.ResponseWriter, r *http.Request, u identity) {
 		http.Redirect(w, r, "/planejamento?filho="+child, 303)
 		return
 	}
-	v := planningPage{Children: children, Child: child, ChildName: name, Today: time.Now().Format(time.DateOnly)}
+	now, active, err := a.referenceNow(child)
+	if err != nil {
+		respondServiceError(w, r, err)
+		return
+	}
+	v := planningPage{Children: children, Child: child, ChildName: name, Today: now.Format(time.DateOnly), ReferenceActive: active}
 	settings, err := a.queryStudyAlertSettings(u)
 	if err != nil {
 		respondServiceError(w, r, err)
@@ -207,7 +213,7 @@ func (a *app) planning(w http.ResponseWriter, r *http.Request, u identity) {
 	}
 	v.Email, v.Delay, v.SMTPReady, v.MailFailure, v.TypeDelays = settings.Email, settings.Delay, settings.SMTPReady, settings.MailFailure, settings.TypeDelays
 	if child != "" {
-		plan, e := a.queryStudyPlan(u, child, time.Now())
+		plan, e := a.queryStudyPlan(u, child, now)
 		if e != nil {
 			respondServiceError(w, r, e)
 			return

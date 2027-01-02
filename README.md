@@ -84,7 +84,7 @@ O banco em `data/gestor.db` fica no computador que executa o serviço, sem cript
 
 ## Acompanhamento e BNCC
 
-Na página inicial, selecione a criança para consultar pendências, provas, matérias, disciplinas e bimestres. As matérias são conteúdos dentro de cada disciplina. O registro de aprendizado é feito pela família e não é inferido da conclusão de uma tarefa. As contagens por período usam os eventos registrados a partir da instalação desta versão; registros anteriores não possuem data de conclusão recuperável automaticamente.
+Na página inicial, selecione a criança para consultar pendências, provas, matérias, disciplinas e períodos avaliativos. As matérias são conteúdos dentro de cada disciplina. O registro de aprendizado é feito pela família e não é inferido da conclusão de uma tarefa. As contagens por período usam os eventos registrados a partir da instalação desta versão; registros anteriores não possuem data de conclusão recuperável automaticamente.
 
 A família pode publicar apenas o nome de uma matéria no catálogo da turma, que fica disponível para matrículas ativas da mesma turma, turno e disciplina. Observações, dificuldades, vínculos com tarefas e progresso são individuais. As disciplinas são comparadas pelo nome cadastrado; turmas precisam estar vinculadas no sistema.
 
@@ -134,3 +134,17 @@ Abra uma Issue por tarefa, cite seu número no commit e agrupe as entregas em um
 ## Hospedagem
 
 Consulte o [guia da Oracle Cloud](deploy/ORACLE.md) para HTTPS, atualizações pelo GitHub e backups externos.
+
+## Períodos avaliativos e data de referência
+
+Em **Acompanhamento**, cadastre um período com nome, matrícula, início e fim. Depois, edite-o para selecionar uma ou mais disciplinas da mesma matrícula. Se nenhuma estiver selecionada, o período abrange todas as disciplinas. Os bimestres anteriores permanecem disponíveis com suas datas e inicialmente abrangem todas as disciplinas. As contagens do resumo respeitam os vínculos de disciplinas.
+
+Em **Cadastros → Data de referência**, o administrador pode definir uma data geral e criar famílias, vinculando crianças e responsáveis. O vínculo familiar não concede acesso às crianças: configure-o separadamente nos usuários. O administrador ou um responsável vinculado pode escolher uma data própria para a família; sem data própria prevalece a geral. Sem configuração, usa-se a data real. A data escolhida avança com o calendário real e afeta planejamento, registros e avisos automáticos, inclusive envio de e-mail e push. Sessões e controles técnicos usam a hora real. Voltar à data real ou geral não desfaz registros ou mensagens já gerados. Uma criança só pode pertencer a uma família.
+
+### API de períodos
+
+Em **Integrações**, um responsável pode criar uma chave escolhendo a finalidade **Períodos avaliativos**. As chaves anteriores de agenda não têm acesso a esses endpoints. Use sempre HTTPS e envie `Authorization: Bearer <chave>`.
+
+- `GET /api/periodos/contexto` retorna crianças, matrículas e disciplinas autorizadas.
+- `GET /api/periodos?crianca_id=1` lista até 1.000 períodos da criança autorizada e os IDs das disciplinas.
+- `POST /api/periodos` cria ou atualiza um período. Exemplo: `{"crianca_id":1,"matricula_id":1,"nome":"1º período","inicio":"2026-02-01","fim":"2026-04-30","disciplina_ids":[1,2]}`. Para editar, inclua `id` e todos os demais campos. Para aplicar a todas as disciplinas, envie `"disciplina_ids":[]`. Se omitir `disciplina_ids` numa edição, os vínculos existentes são mantidos. A gravação é imediata e sujeita às permissões do responsável.

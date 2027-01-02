@@ -119,7 +119,11 @@ func (a *app) applyPlanning(u identity, child string, input commandFields) error
 		id, date := input.Get("tarefa"), input.Get("data")
 		minutes, e := strconv.Atoi(input.Get("minutos"))
 		parsed, eDate := time.Parse(time.DateOnly, date)
-		if e != nil || eDate != nil || minutes < 0 || minutes > 1440 || parsed.After(time.Now()) {
+		now, _, clockErr := referenceNowDB(tx, child, time.Now())
+		if clockErr != nil {
+			return clockErr
+		}
+		if e != nil || eDate != nil || minutes < 0 || minutes > 1440 || parsed.Format(time.DateOnly) > now.Format(time.DateOnly) {
 			return &serviceError{400, "Confira a data e os minutos estudados"}
 		}
 		var allowed bool

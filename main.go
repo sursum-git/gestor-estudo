@@ -33,6 +33,9 @@ var courseJS []byte
 //go:embed menu.js
 var menuJS []byte
 
+//go:embed interface.js
+var interfaceJS []byte
+
 //go:embed avisos-estudo.js
 var studyAlertsJS []byte
 
@@ -40,13 +43,14 @@ var studyAlertsJS []byte
 var bnccSearchJS []byte
 
 type app struct {
-	scheduleMu sync.Mutex
-	alertsMu   sync.Mutex
-	db         *sql.DB
-	password   [32]byte
-	mu         sync.Mutex
-	sessions   map[string]session
-	limits     map[int]throttle
+	scheduleMu  sync.Mutex
+	alertsMu    sync.Mutex
+	referenceMu sync.Mutex
+	db          *sql.DB
+	password    [32]byte
+	mu          sync.Mutex
+	sessions    map[string]session
+	limits      map[int]throttle
 }
 
 func main() {
@@ -109,7 +113,15 @@ func openApp(path, password string) (*app, error) {
 		db.Close()
 		return nil, err
 	}
+	if err = migrateIntegrationScopes(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err = migrateCatalogoMaterias(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err = migrateReferenceDate(db); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -155,6 +167,11 @@ func (a *app) routes() http.Handler {
 			w.Write(studyAlertsJS)
 			return
 		}
+		if r.URL.Path == "/interface.js" {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Write(interfaceJS)
+			return
+		}
 		if r.URL.Path == "/bncc-busca.js" {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(bnccSearchJS)
@@ -187,6 +204,10 @@ func (a *app) routes() http.Handler {
 		}
 		if r.URL.Path == "/api/agenda" || r.URL.Path == "/api/contexto" {
 			a.agendaAPI(w, r)
+			return
+		}
+		if r.URL.Path == "/api/periodos" || r.URL.Path == "/api/periodos/contexto" {
+			a.periodsAPI(w, r)
 			return
 		}
 		if r.Method == "POST" && r.URL.Path != "/foto" && r.URL.Path != "/comunicado-imagem" {
@@ -225,6 +246,10 @@ func (a *app) routes() http.Handler {
 		}
 		if r.URL.Path == "/integracoes" {
 			a.integrations(w, r, user)
+			return
+		}
+		if r.URL.Path == "/data-referencia" {
+			a.referenceDatePage(w, r, user)
 			return
 		}
 		if r.URL.Path == "/calendario" {

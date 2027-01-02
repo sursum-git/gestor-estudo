@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-type integrationToken struct{ ID, Name string }
+type integrationToken struct{ ID, Name, Scope string }
 type integrationProposal struct{ ID, Title, Kind, Child, Day, Subject, Deadline, Time, Details string }
 
 type agendaAPIContext struct {
@@ -154,10 +154,20 @@ func authorizeIntegrationOwnerDB(db recordDB, u identity) error {
 }
 
 func (a *app) createIntegrationToken(u identity, name string) (string, error) {
+	return a.createScopedIntegrationToken(u, name, "agenda")
+}
+
+func (a *app) createScopedIntegrationToken(u identity, name, scope string) (string, error) {
 	if err := a.authorizeIntegrationOwner(u); err != nil {
 		return "", err
 	}
 	name = strings.TrimSpace(name)
+	if scope == "" {
+		scope = "agenda"
+	}
+	if scope != "agenda" && scope != "periodos" {
+		return "", invalidService("Escolha uma finalidade válida para a chave.")
+	}
 	if name == "" || len(name) > 80 {
 		return "", invalidService("Informe um nome válido.")
 	}
@@ -167,7 +177,7 @@ func (a *app) createIntegrationToken(u identity, name string) (string, error) {
 	}
 	token := base64.RawURLEncoding.EncodeToString(b)
 	h := sha256.Sum256([]byte(token))
-	res, err := a.db.Exec(`INSERT INTO integracao_tokens(usuario,versao,nome,hash) SELECT id,versao,?,? FROM usuarios WHERE id=? AND versao=? AND ativo=1 AND perfil='Responsável'`, name, h[:], u.ID, u.Version)
+	res, err := a.db.Exec(`INSERT INTO integracao_tokens(usuario,versao,nome,hash,escopo) SELECT id,versao,?,?,? FROM usuarios WHERE id=? AND versao=? AND ativo=1 AND perfil='Responsável'`, name, h[:], scope, u.ID, u.Version)
 	if err != nil {
 		return "", err
 	}
@@ -193,7 +203,7 @@ func (a *app) listIntegrationTokens(u identity) ([]integrationToken, error) {
 	if err := a.authorizeIntegrationOwner(u); err != nil {
 		return nil, err
 	}
-	rs, err := a.db.Query(`SELECT t.id,t.nome FROM integracao_tokens t JOIN usuarios u ON u.id=t.usuario WHERE t.usuario=? AND u.versao=? AND u.ativo=1 AND u.perfil='Responsável' ORDER BY t.id`, u.ID, u.Version)
+	rs, err := a.db.Query(`SELECT t.id,t.nome,t.escopo FROM integracao_tokens t JOIN usuarios u ON u.id=t.usuario WHERE t.usuario=? AND u.versao=? AND u.ativo=1 AND u.perfil='Responsável' ORDER BY t.id`, u.ID, u.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +211,7 @@ func (a *app) listIntegrationTokens(u identity) ([]integrationToken, error) {
 	var result []integrationToken
 	for rs.Next() {
 		var item integrationToken
-		if err = rs.Scan(&item.ID, &item.Name); err != nil {
+		if err = rs.Scan(&item.ID, &item.Name, &item.Scope); err != nil {
 			return nil, err
 		}
 		result = append(result, item)

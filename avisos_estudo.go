@@ -303,12 +303,13 @@ func (a *app) nextLessonForMail(subject int, now time.Time) (string, error) {
 
 // Generates stable, per-recipient notices. Earlier delivery acknowledgements never acknowledge a later study day.
 func (a *app) createStudyAlerts(now time.Time) error {
+	a.referenceMu.Lock()
+	defer a.referenceMu.Unlock()
 	users, err := a.list(`SELECT id,login FROM usuarios WHERE ativo=1 AND perfil='Responsável'`)
 	if err != nil {
 		return err
 	}
 	users = append(users, row{ID: "0"})
-	today := now.Format(time.DateOnly)
 	for _, u := range users {
 		var children []row
 		if u.ID == "0" {
@@ -320,8 +321,13 @@ func (a *app) createStudyAlerts(now time.Time) error {
 			return err
 		}
 		for _, child := range children {
+			studyNow, _, err := referenceNowDB(a.db, child.ID, now)
+			if err != nil {
+				return err
+			}
+			today := studyNow.Format(time.DateOnly)
 			p := planningPage{Child: child.ID}
-			if err = a.loadPlanning(&p, now); err != nil {
+			if err = a.loadPlanning(&p, studyNow); err != nil {
 				return err
 			}
 			expected := map[string]bool{}
@@ -372,19 +378,19 @@ func (a *app) createStudyAlerts(now time.Time) error {
 	return nil
 }
 func (a *app) pendingStudyMail(now time.Time, send func(string, studyMailContent) error) error {
-	rows, err := a.db.Query(`SELECT av.id,av.criado_em,av.tentativa_em,c.email,coalesce(t.atraso_min,c.atraso_min),av.evento,av.texto,f.nome FROM estudo_avisos av JOIN filhos f ON f.id=av.filho JOIN estudo_config_aviso c ON c.usuario=av.usuario JOIN agenda i ON i.id=av.agenda LEFT JOIN estudo_config_tipo t ON t.usuario=av.usuario AND t.tipo=i.tipo WHERE av.ativo=1 AND av.lido_em='' AND av.enviado_em='' AND c.email<>'' AND i.estado IN ('Pendente','Em andamento') AND (av.usuario=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.usuario=av.usuario AND x.filho=av.filho AND u.ativo=1 AND u.perfil='Responsável'))`)
+	rows, err := a.db.Query(`SELECT av.id,av.criado_em,av.tentativa_em,c.email,coalesce(t.atraso_min,c.atraso_min),av.evento,av.texto,f.nome,CAST(av.filho AS TEXT) FROM estudo_avisos av JOIN filhos f ON f.id=av.filho JOIN estudo_config_aviso c ON c.usuario=av.usuario JOIN agenda i ON i.id=av.agenda LEFT JOIN estudo_config_tipo t ON t.usuario=av.usuario AND t.tipo=i.tipo WHERE av.ativo=1 AND av.lido_em='' AND av.enviado_em='' AND c.email<>'' AND i.estado IN ('Pendente','Em andamento') AND (av.usuario=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.usuario=av.usuario AND x.filho=av.filho AND u.ativo=1 AND u.perfil='Responsável'))`)
 	if err != nil {
 		return err
 	}
 	type pending struct {
-		id                                          int
-		created, attempt, email, event, text, child string
-		delay                                       int
+		id                                                   int
+		created, attempt, email, event, text, child, childID string
+		delay                                                int
 	}
 	var list []pending
 	for rows.Next() {
 		var p pending
-		if err = rows.Scan(&p.id, &p.created, &p.attempt, &p.email, &p.delay, &p.event, &p.text, &p.child); err != nil {
+		if err = rows.Scan(&p.id, &p.created, &p.attempt, &p.email, &p.delay, &p.event, &p.text, &p.child, &p.childID); err != nil {
 			rows.Close()
 			return err
 		}
@@ -429,7 +435,11 @@ func (a *app) pendingStudyMail(now time.Time, send func(string, studyMailContent
 			}
 			content := studyMailContent{Child: p.child, Text: p.text, Subject: subjectName, Link: taskEmailURL(os.Getenv("GESTOR_URL_PUBLICA"), taskID), Overdue: strings.HasPrefix(p.event, "atraso:")}
 			if subjectID != 0 {
-				content.NextLesson, e = a.nextLessonForMail(subjectID, now)
+				studyNow, _, clockErr := referenceNowDB(a.db, p.childID, now)
+				if clockErr != nil {
+					return clockErr
+				}
+				content.NextLesson, e = a.nextLessonForMail(subjectID, studyNow)
 				if e != nil {
 					return e
 				}

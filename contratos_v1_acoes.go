@@ -39,6 +39,7 @@ type createSubjectV1 struct {
 type periodCommandV1 struct {
 	ChildID, EnrollmentID, ID int64
 	Name, Start, End          string
+	DisciplineIDs             []int64
 }
 type subjectLinkV1 struct{ ChildID, SubjectID, TaskID int64 }
 type subjectBNCCV1 struct {
@@ -151,18 +152,15 @@ func (s serviceV1) createSubject(p *servicePrincipal, c createSubjectV1) error {
 	return s.app.applyAcompanhamento(u, formatID(c.ChildID), commandFields{"acao": "materia", "disciplina": formatID(c.DisciplineID), "nome": c.Name, "codigo_bncc": c.BNCCCode})
 }
 func (s serviceV1) setPeriod(p *servicePrincipal, c periodCommandV1) error {
-	u, err := p.resolveFor(s.app, "bimestres.salvar")
+	u, err := p.resolveFor(s.app, "acompanhamento.periodos.salvar")
 	if err != nil {
 		return err
 	}
 	if c.ChildID < 1 || c.EnrollmentID < 1 || c.ID < 0 {
-		return invalidService("Criança, matrícula ou bimestre inválido")
+		return invalidService("Criança, matrícula ou período inválido")
 	}
-	id := ""
-	if c.ID > 0 {
-		id = formatID(c.ID)
-	}
-	return s.app.applyAcompanhamento(u, formatID(c.ChildID), commandFields{"acao": "bimestre", "id": id, "matricula": formatID(c.EnrollmentID), "nome": c.Name, "inicio": c.Start, "fim": c.End})
+	_, err = s.app.savePeriod(u, periodCommand{ID: c.ID, ChildID: c.ChildID, EnrollmentID: c.EnrollmentID, Name: c.Name, Start: c.Start, End: c.End, DisciplineIDs: c.DisciplineIDs, ReplaceDisciplines: c.DisciplineIDs != nil})
+	return err
 }
 func (s serviceV1) associateBNCC(p *servicePrincipal, c subjectBNCCV1) error {
 	u, err := p.resolveFor(s.app, "materias.bncc")

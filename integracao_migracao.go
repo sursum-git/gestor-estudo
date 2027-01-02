@@ -2,6 +2,18 @@ package main
 
 import "database/sql"
 
+func migrateIntegrationScopes(db *sql.DB) error {
+	var exists bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('integracao_tokens') WHERE name='escopo')`).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	_, err := db.Exec(`ALTER TABLE integracao_tokens ADD COLUMN escopo TEXT NOT NULL DEFAULT 'agenda'`)
+	return err
+}
+
 // Preserva IDs, estado e texto das propostas existentes; nenhuma chave é alterada.
 func migrateIntegration(db *sql.DB) error {
 	var exists bool

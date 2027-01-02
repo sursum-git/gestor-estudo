@@ -88,8 +88,19 @@ func (p *servicePrincipal) resolveForDB(a *app, db recordDB, operation string) (
 	if p == nil {
 		return identity{}, missingService()
 	}
-	if p.byToken && operation != "agenda.contexto" && operation != "agenda.listar" && operation != "agenda.propor" {
-		return identity{}, &serviceError{403, "Operação não autorizada para esta integração"}
+	u, err := p.resolveDB(a, db)
+	if err != nil {
+		return identity{}, err
 	}
-	return p.resolveDB(a, db)
+	if p.byToken {
+		var scope string
+		if err = db.QueryRow(`SELECT escopo FROM integracao_tokens WHERE hash=?`, p.tokenHash[:]).Scan(&scope); err != nil {
+			return identity{}, err
+		}
+		allowed := scope == "agenda" && (operation == "agenda.contexto" || operation == "agenda.listar" || operation == "agenda.propor") || scope == "periodos" && (operation == "periodos.contexto" || operation == "periodos.listar" || operation == "periodos.salvar")
+		if !allowed {
+			return identity{}, &serviceError{403, "Operação não autorizada para esta integração"}
+		}
+	}
+	return u, nil
 }

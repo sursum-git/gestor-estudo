@@ -1,6 +1,10 @@
 package main
 
-import "database/sql"
+import (
+	"database/sql"
+	"strconv"
+	"strings"
+)
 
 type schoolV1 struct {
 	ID                                                                 int64
@@ -43,6 +47,7 @@ type accountV1 struct {
 type periodV1 struct {
 	ID, EnrollmentID, ChildID int64
 	Name, Start, End          string
+	DisciplineIDs             []int64
 }
 type alertV1 struct {
 	ID, ChildID int64
@@ -318,7 +323,7 @@ func (s serviceV1) accounts(p *servicePrincipal, page pageV1) ([]accountV1, erro
 }
 
 func (s serviceV1) periods(p *servicePrincipal, childID int64, page pageV1) ([]periodV1, error) {
-	u, err := p.resolveFor(s.app, "bimestres.listar")
+	u, err := p.resolveFor(s.app, "acompanhamento.periodos.listar")
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +337,7 @@ func (s serviceV1) periods(p *servicePrincipal, childID int64, page pageV1) ([]p
 	if err = s.app.authorizeChild(u, formatID(childID)); err != nil {
 		return nil, err
 	}
-	rs, err := s.app.db.Query(`SELECT b.id,m.id,m.filho,b.nome,b.inicio,b.fim FROM estudo_bimestres b JOIN matriculas m ON m.id=b.matricula WHERE m.filho=? AND b.id>? AND (?=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.filho=m.filho AND u.id=? AND u.versao=? AND u.ativo=1 AND u.perfil='Responsável')) ORDER BY b.id LIMIT ?`, childID, page.AfterID, u.ID, u.ID, u.Version, page.Limit)
+	rs, err := s.app.db.Query(`SELECT b.id,m.id,m.filho,b.nome,b.inicio,b.fim,coalesce((SELECT group_concat(disciplina,',') FROM estudo_periodo_disciplinas WHERE periodo=b.id),'') FROM estudo_bimestres b JOIN matriculas m ON m.id=b.matricula WHERE m.filho=? AND b.id>? AND (?=0 OR EXISTS(SELECT 1 FROM acessos x JOIN usuarios u ON u.id=x.usuario WHERE x.filho=m.filho AND u.id=? AND u.versao=? AND u.ativo=1 AND u.perfil='Responsável')) ORDER BY b.id LIMIT ?`, childID, page.AfterID, u.ID, u.ID, u.Version, page.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -340,8 +345,19 @@ func (s serviceV1) periods(p *servicePrincipal, childID int64, page pageV1) ([]p
 	items := []periodV1{}
 	for rs.Next() {
 		var x periodV1
-		if err = rs.Scan(&x.ID, &x.EnrollmentID, &x.ChildID, &x.Name, &x.Start, &x.End); err != nil {
+		var ids string
+		if err = rs.Scan(&x.ID, &x.EnrollmentID, &x.ChildID, &x.Name, &x.Start, &x.End, &ids); err != nil {
 			return nil, err
+		}
+		x.DisciplineIDs = []int64{}
+		if ids != "" {
+			for _, value := range strings.Split(ids, ",") {
+				id, e := strconv.ParseInt(value, 10, 64)
+				if e != nil {
+					return nil, e
+				}
+				x.DisciplineIDs = append(x.DisciplineIDs, id)
+			}
 		}
 		items = append(items, x)
 	}

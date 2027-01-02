@@ -5,7 +5,7 @@ O sistema ainda não publica um servidor MCP. As funções de serviço são inte
 ## Serviços extraídos
 
 - Agenda: validação e gravação comuns à tela, à confirmação de propostas e às tarefas de comunicados.
-- Planejamento e acompanhamento: comandos de rotina, progresso, bimestres e matérias são processados por serviços que verificam a conta e a criança. O cálculo de distribuição já é independente da tela.
+- Planejamento e acompanhamento: comandos de rotina, progresso, períodos avaliativos e matérias são processados por serviços que verificam a conta e a criança. O cálculo de distribuição já é independente da tela.
 - Comunicados: criação, atualização com histórico e geração de tarefa verificam o vínculo e o público no serviço.
 - Agenda compartilhada: criação, edição, confirmação, sinalização e cópia verificam a turma e as permissões no serviço.
 - Contas: validação, vínculos e gravação são executados por serviço exclusivo para administrador.

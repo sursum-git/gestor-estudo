@@ -1,7 +1,7 @@
 package main
 
 import (
-	"database/sql"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,26 +17,12 @@ func (a *app) applyAcompanhamento(u identity, child string, input commandFields)
 	}
 	name := strings.TrimSpace(input.Get("nome"))
 	action := input.Get("acao")
-	validDate := func(s string) bool { _, e := time.Parse(time.DateOnly, s); return e == nil }
 	switch action {
 	case "bimestre":
-		start, end := input.Get("inicio"), input.Get("fim")
-		if name == "" || len(name) > 120 || !validDate(start) || !validDate(end) || start > end {
-			return &serviceError{400, "Confira nome e datas do bimestre"}
-		}
-		var res sql.Result
-		var e error
-		if id := input.Get("id"); id != "" {
-			res, e = tx.Exec(`UPDATE estudo_bimestres SET nome=?,inicio=?,fim=? WHERE id=? AND matricula=? AND matricula IN (SELECT id FROM matriculas WHERE filho=?)`, name, start, end, id, input.Get("matricula"), child)
-		} else {
-			res, e = tx.Exec(`INSERT INTO estudo_bimestres(matricula,nome,inicio,fim) SELECT id,?,?,? FROM matriculas WHERE id=? AND filho=?`, name, start, end, input.Get("matricula"), child)
-		}
-		if e != nil {
-			return &serviceError{400, "Bimestre inválido ou já cadastrado"}
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
-			return missingService()
+		parse := func(value string) int64 { n, _ := strconv.ParseInt(value, 10, 64); return n }
+		_, err = savePeriodDB(tx, u, periodCommand{ID: parse(input.Get("id")), ChildID: parse(child), EnrollmentID: parse(input.Get("matricula")), Name: name, Start: input.Get("inicio"), End: input.Get("fim")})
+		if err != nil {
+			return err
 		}
 	case "materia":
 		if name == "" || len(name) > 200 {
@@ -107,7 +93,11 @@ func (a *app) applyAcompanhamento(u identity, child string, input commandFields)
 		if len(notes) > 4000 || (state != "Pendente" && state != "Em estudo" && state != "Estudada" && state != "Aprendida" && state != "Revisar") {
 			return &serviceError{400, "Situação inválida"}
 		}
-		today := time.Now().Format(time.DateOnly)
+		now, _, err := referenceNowDB(tx, child, time.Now())
+		if err != nil {
+			return err
+		}
+		today := now.Format(time.DateOnly)
 		res, e := tx.Exec(`UPDATE estudo_materias SET situacao=?,observacoes=?, estudado_em=CASE WHEN ? IN ('Estudada','Aprendida') AND estudado_em='' THEN ? ELSE estudado_em END, aprendido_em=CASE WHEN ?='Aprendida' AND aprendido_em='' THEN ? WHEN ?<>'Aprendida' THEN '' ELSE aprendido_em END WHERE id=? AND disciplina IN (SELECT d.id FROM materias d JOIN matriculas m ON m.id=d.matricula WHERE m.filho=?)`, state, notes, state, today, state, today, state, input.Get("materia"), child)
 		if e != nil {
 			return e
